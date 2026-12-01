@@ -8,6 +8,9 @@ on:
 
 jobs:
   generate:
+    permissions:
+      contents: read
+      issues: write
     runs-on: ubuntu-latest
 
     steps:
@@ -45,15 +48,8 @@ jobs:
           git push
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
-      - name: Send email notification
+      - name: Post success message
         if: success() && steps.commit.outputs.changed == 'true'
-        run: |
-          curl -s -X POST https://api.resend.com/emails \
-            -H "Authorization: Bearer ${{ secrets.RESEND_API_KEY }}" \
-            -H "Content-Type: application/json" \
-            -d '{
-              "from": "DairyTop <onboarding@resend.dev>",
-              "to": ["lakshman@knit-works.com"],
-              "subject": "✅ DairyTop dash.json updated",
-              "text": "dash.json was successfully updated.\n\nCommit: https://github.com/Lakshmanprabhuk/Dairytop/commit/${{ github.sha }}\nRun: https://github.com/Lakshmanprabhuk/Dairytop/actions/runs/${{ github.run_id }}"
-            }'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh issue comment 1 --repo "$GITHUB_REPOSITORY" --body "Dashboard data updated successfully."

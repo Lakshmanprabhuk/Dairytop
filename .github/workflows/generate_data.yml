@@ -49,7 +49,7 @@ jobs:
           echo "changed=true" >> "$GITHUB_OUTPUT"
 
       - name: Post success message
-        if: success() && steps.commit.outputs.changed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh issue comment 1 --repo "$GITHUB_REPOSITORY" --body "Dashboard data updated successfully."
+          MESSAGE: ${{ steps.commit.outputs.changed == 'true' && 'Dashboard data updated successfully.' || 'Dashboard check completed successfully. The data was already up to date.' }}
+        run: gh issue comment 1 --repo "$GITHUB_REPOSITORY" --body "$MESSAGE"

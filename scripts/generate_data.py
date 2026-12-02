@@ -692,7 +692,7 @@ def validate_output(data):
         raise ValueError("Overlapping portal and ledger months")
     if portal:
         first=date.fromisoformat(min(portal)+"-01")
-        last=data["metadata"]["ledgerThrough"][:7]
+        last=max(live) if live else data["metadata"]["ledgerThrough"][:7]
         while first.isoformat()[:7]<=last:
             if first.isoformat()[:7] not in months:
                 raise ValueError(f"Missing sales month {first:%Y-%m}")

@@ -60,7 +60,11 @@ function context(M) {
   for (let i = 0; i < n; i++) byM[F.m[i]].push(i);
   const lt = X.meta.ledgerThrough, cur = nM - 1, curIso = X.months[cur];
   const dim = new Date(Date.UTC(+curIso.slice(0, 4), +curIso.slice(5), 0)).getUTCDate();
-  const partialDay = lt.slice(0, 7) === curIso && +lt.slice(8) < dim ? +lt.slice(8) : null;
+  // Same reporting period as the dashboard: the app extends the months to today's month and sets
+  // X.partial (today's month and day). Without it, fall back to the data date.
+  const P = X.partial && X.partial.m === cur ? X.partial : null;
+  const partialDay = P ? (P.day < P.dim ? P.day : null)
+    : (lt.slice(0, 7) === curIso && +lt.slice(8) < dim ? +lt.slice(8) : null);
   const year = +curIso.slice(0, 4);
   const idxYear = y => X.months.map((m, i) => (+m.slice(0, 4) === y ? i : -1)).filter(i => i >= 0);
   const lastFull = partialDay ? cur - 1 : cur;
@@ -359,7 +363,7 @@ function buildAll(C) {
   add('receivables', 'by', 'bymkt', L => T(L, 'Receivables per country', 'Debiteuren per land'), L => { const m = new Map(); for (const a of AR()) { const k = X.customers[a[0]] ? X.customers[a[0]][1] : '?'; m.set(k, (m.get(k) || 0) + a[6] / 100); } return list([...m].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${mktName(k, L)}: ${eur(v)}`)) + footer(C, L, arNote(C, L)); });
   add('receivables', 'rule', 'why7apr', L => T(L, 'Why do receivables only include invoices from 7 April 2026?', 'Waarom bevatten de debiteuren alleen facturen vanaf 7 april 2026?'), L => T(L, `Microfas took over invoicing on ${dLong(X.meta.arStart, L)}, and DairyTop asked to track receivables from that date. Older open items from the previous system are shown separately on the Receivables page, under "Open items not in the tiles".`, `Microfas nam de facturatie over op ${dLong(X.meta.arStart, L)} en DairyTop vroeg om de debiteuren vanaf die datum te volgen. Oudere openstaande posten uit het vorige systeem staan apart op de pagina Debiteuren, onder "Open posten niet in de tegels".`) + footer(C, L));
   add('receivables', 'rule', 'recon', L => T(L, 'How do receivables tie to the ledger?', 'Hoe sluiten de debiteuren aan op het grootboek?'), L => { const R = X.recon || {}; const v = k => eur((R[k] || 0) / 100); return `${T(L, 'Receivables (excl. VAT)', 'Debiteuren (excl. btw)')}: ${v('cohortBalanceCents')}\n+ ${T(L, 'open from before', 'open van vóór')} ${dLong(X.meta.arStart, L)}: ${v('legacyOpenCents')}\n+ ${T(L, 'payments without an invoice', 'betalingen zonder factuur')}: ${v('unallocatedOpenCents')}\n+ ${T(L, 'VAT on open items', 'btw op open posten')}: ${v('vatInOpenItemsCents')}\n+ ${T(L, 'other differences', 'overige verschillen')}: ${v('matchedResidualCents')}\n= **${T(L, 'Debtors ledger account', 'Grootboekrekening debiteuren')}: ${v('controlCents')}**` + footer(C, L); });
-  add('receivables', 'rule', 'ageing', L => T(L, 'How is "days late" calculated?', 'Hoe wordt "dagen te laat" berekend?'), L => T(L, `Due date = invoice date + the customer's payment term. Days late = ${dLong(C.lt, L)} (the last data day) minus the due date. Customers with a 0-day term are due on the invoice date itself.`, `Vervaldatum = factuurdatum + betalingstermijn van de klant. Dagen te laat = ${dLong(C.lt, L)} (laatste gegevensdag) min de vervaldatum. Klanten met 0 dagen termijn moeten op de factuurdatum betalen.`) + footer(C, L));
+  add('receivables', 'rule', 'daysLate', L => T(L, 'How is "days late" calculated?', 'Hoe wordt "dagen te laat" berekend?'), L => T(L, `Due date = invoice date + the customer's payment term. Days late = ${dLong(C.lt, L)} (the last data day) minus the due date. Customers with a 0-day term are due on the invoice date itself.`, `Vervaldatum = factuurdatum + betalingstermijn van de klant. Dagen te laat = ${dLong(C.lt, L)} (laatste gegevensdag) min de vervaldatum. Klanten met 0 dagen termijn moeten op de factuurdatum betalen.`) + footer(C, L));
   const repsAR = (() => { const m = new Map(); for (const a of AR()) if (a[6] > 0) { const r = X.customers[a[0]] ? X.customers[a[0]][2] : null; if (r) m.set(r, (m.get(r) || 0) + a[6]); } return [...m].sort((a, b) => b[1] - a[1]).slice(0, 5).map(([r]) => r); })();
   for (const r of repsAR) {
     const mine = a => X.customers[a[0]] && X.customers[a[0]][2] === r, g = `arrep${r}`;

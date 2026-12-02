@@ -2742,7 +2742,7 @@ const EXTRA_CSS = `
 .fb-multi{display:inline-flex;align-items:center;justify-content:space-between;gap:6px;text-align:left;cursor:pointer;}
 .fb-multi.on{border-color:var(--accent);background:rgba(64,188,243,0.08);color:var(--accent2);font-weight:700;}
 .fb-multi-txt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.fb-caret{opacity:.6;font-size:9px;}
+.fb-caret{opacity:1;font-size:0;line-height:0;}  /* single chevron (drawn as background); hide the ▾ text */
 .fb-seg{display:flex;gap:4px;}
 .fb-seg .filter-chip{padding:3px 9px;}
 /* filter fields: always-visible dark border; hover / focus adds a soft glow */

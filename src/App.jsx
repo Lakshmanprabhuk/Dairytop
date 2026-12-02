@@ -89,16 +89,26 @@ function prepare(R) {
   X.repIdx = new Map(R.verkopers.map((v, i) => [v, i]));
   F.G = F.g.map(g => X.gOfCat[g] ?? 5);
   F.M = F.c.map(c => X.cMkt[c]);
+  // Keep the packed invoice month indices stable when adding empty reporting months.
+  const today = new Date();
+  const reportDate = [today.getFullYear(), pad(today.getMonth() + 1), pad(today.getDate())].join('-');
+  const reportMonth = reportDate.slice(0, 7);
+  let month = R.months[R.months.length - 1];
+  while (month < reportMonth) {
+    month = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 1)).toISOString().slice(0, 7);
+    R.months.push(month);
+  }
+  X.reportT = tOf(reportDate);
+  X.reportLabel = dLab(reportDate);
   X.nM = R.months.length;
   X.mLabel = R.months.map(mShort);
   X.portal = new Set(R.meta.portalMonths);
   X.isPortalM = R.months.map(m => X.portal.has(m));
   X.firstDaily = X.isPortalM.indexOf(false);               // first month with day detail
-  const lt = R.meta.ledgerThrough, lastM = lt.slice(0, 7);
+  const lt = R.meta.ledgerThrough, lastM = reportMonth;
   const dim = new Date(Date.UTC(+lastM.slice(0, 4), +lastM.slice(5), 0)).getUTCDate();
-  X.partial = { m: R.months.indexOf(lastM), day: +lt.slice(8), dim };
-  if (X.partial.day >= dim) X.partial.m = -1;
-  X.lastFull = X.partial.m >= 0 ? X.partial.m - 1 : X.nM - 1;
+  X.partial = { m: R.months.indexOf(lastM), day: +reportDate.slice(8), dim };
+  X.lastFull = X.partial.day === dim ? X.partial.m : Math.max(0, X.partial.m - 1);
   X.ltT = tOf(lt);
   // products sold by weight
   const pk = new Map();
@@ -114,6 +124,12 @@ function prepare(R) {
     const w = isoWeek(t);
     F.T[i] = t; F.W[i] = w.key; X.weekMon.set(w.key, w.mon);
   }
+  if (X.weekMon.size) {
+    const firstMonday = Math.min(...X.weekMon.values());
+    for (let monday = firstMonday; monday <= X.reportT; monday += 7) {
+      X.weekMon.set(isoWeek(monday).key, monday);
+    }
+  }
   X.weeks = [...X.weekMon.keys()].sort((a, b) => X.weekMon.get(a) - X.weekMon.get(b));
   X.reps = [...new Set([...R.verkopers, ...R.customers.map(c => c[2])])].sort((a, b) => a.localeCompare(b));
   // invoices: one entry per invoice number
@@ -124,6 +140,11 @@ function prepare(R) {
     x.groups.add(r[4]); x.cents += r[5];
   }
   X.inv = [...inv.values()];
+  const lastInvoice = R.invoices.reduce((latest, row) => {
+    const date = R.months[row[1]] + '-' + pad(row[2]);
+    return date > latest ? date : latest;
+  }, '');
+  X.invoiceLabel = lastInvoice ? dLab(lastInvoice) : '—';
   X.snapshotLabel = dLab(R.meta.snapshot);
   X.ledgerLabel = dLab(lt);
   return X;
@@ -140,7 +161,7 @@ function presetList() {
   out.push(['ytd', `Year to date ${ly} (Jan–${MN[+X.months[L].slice(5) - 1]}, complete months)`]);
   out.push(['lm', `Last complete month (${mLong(X.months[L])})`], ['l3', 'Last 3 complete months'], ['l12', 'Last 12 complete months']);
   if (pm >= 0) out.push(['mtd', `${mLong(X.months[pm])} so far (1–${X.partial.day})`]);
-  for (const y of [...new Set(X.months.map(m => m.slice(0, 4)))]) if (X.months.filter(m => m.startsWith(y)).length === 12) out.push(['y' + y, 'Full year ' + y]);
+  for (const y of [...new Set(X.months.map(m => m.slice(0, 4)))]) if (X.months.indexOf(y + '-12') >= 0 && X.months.indexOf(y + '-12') <= L && X.months.filter(m => m.startsWith(y)).length === 12) out.push(['y' + y, 'Full year ' + y]);
   out.push(['all', `Full period (${mShort(X.months[0])} – ${mShort(X.months[X.nM - 1])})`], ['custom', 'Custom months']);
   return out;
 }
@@ -370,9 +391,9 @@ function groupOfProduct(p) {
 }
 
 function liveMonth() {
-  const m = X.nM - 1, F = X.facts;
+  const m = X.partial.m, F = X.facts;
   let rev = 0;
-  for (const i of _monIdx[m]) rev += F.r[i];
+  for (const i of _monIdx[m]) if (F.d[i] <= X.partial.day) rev += F.r[i];
   return { m, label: X.mLabel[m], iso: X.months[m], day: X.partial.m === m ? X.partial.day : null, rev: rev / 100 };
 }
 
@@ -2912,7 +2933,7 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
   const openM = () => { if (mOpen) { setMOpen(false); return; } const r = mBar.current?.getBoundingClientRect(); setMTop(r ? Math.round(r.bottom) : 0); setMOpen(true); };
   const P = period(f);
   const months = X.months.map((m, i) => [i, mLong(m) + (i === X.partial.m ? ` (to ${X.partial.day})` : '')]);
-  const daily0 = X.months[X.firstDaily], drillTxt = `Week & day drill-down: ${mLong(daily0)} – ${X.ledgerLabel}`;
+  const daily0 = X.months[X.firstDaily], drillTxt = `Week & day drill-down: ${mLong(daily0)} – ${X.reportLabel}`;
   const portalInRange = f.from < X.firstDaily;
   const set = patch => setF(p => ({ ...p, ...patch }));
   const dimsActive = f.reps.length + f.grps.length + f.mkts.length;
@@ -2961,7 +2982,7 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
         {dimsActive > 0 && <span className="fb-dims">{dimText(f)}</span>}
         {ignores && <span className="fb-warn">{ignores}</span>}
         {(f.grain === 'week' || f.grain === 'day') && grainUsed && <span className={portalInRange ? 'fb-warn' : ''}>{drillTxt}{portalInRange ? ' · earlier months have monthly totals only' : ''}</span>}
-        <span className="fb-asof">All amounts excl. VAT · Last Invoice <b>{X.ledgerLabel}</b></span>
+        <span className="fb-asof">All amounts excl. VAT · Last Invoice <b>{X.invoiceLabel}</b></span>
       </div>
   );
   if (isMob) {
@@ -3195,10 +3216,10 @@ function Overview({ go }) {
      "Due by month end" = due today or earlier (backlog) plus due until the last day of this month. */
   const proof = useProof();
   const tiles = useMemo(() => {
-    const curM = X.months[X.nM - 1], eom = curM + '-31';
+    const curM = X.months[X.nM - 1], eom = curM + '-' + pad(X.partial.dim);
     const OL = openOrderLines();
     const pick2 = pred => { const R = OL.filter(r => pred(r.l)); return { R, v: R.reduce((s, r) => s + r.v, 0), n: new Set(R.map(r => r.l[0])).size, unp: R.filter(r => !r.priced).length }; };
-    const dueEom = l => (l[8] || '') <= eom;
+    const dueEom = l => l[8] && l[8] <= eom;
     return {
       curM, eom,
       eomAll: pick2(dueEom),
@@ -3223,7 +3244,7 @@ function Overview({ go }) {
   const wk13 = useMemo(() => {
     const W = X.weeks.slice(-13), wi = new Map(W.map((w, i) => [w, i])), v = W.map(() => 0), F = X.facts;
     for (let i = 0; i < X.n; i++) { const k = wi.get(F.W[i]); if (k != null) v[k] += F.r[i] / 100; }
-    const meta = W.map(w => { const a = X.weekMon.get(w), e = Math.min(a + 6, X.ltT); return { w, a, e, full: a + 6 <= X.ltT }; });
+    const meta = W.map(w => { const a = X.weekMon.get(w), e = Math.min(a + 6, X.reportT); return { w, a, e, full: a + 6 <= X.reportT }; });
     return { W, v, meta };
   }, []);
   const wkLbl = m => `${m.w.split(' ')[0]} · ${sd(m.a)}–${sd(m.e)}${m.full ? '' : ' (so far)'}`;
@@ -3355,7 +3376,7 @@ function Overview({ go }) {
       </div>
       <div className="charts-row">
         <div className="charts-col" style={{ flex: 1.4 }}>
-          <Panel title="Turnover per Week — Last 13 Weeks" subtitle={`This year · Mon–Sun weeks to ${X.ledgerLabel} (light bar = week still running) · click a bar for its breakdown. Weekly and detailed breakdowns exist only from April 2026; 2025 has monthly totals only, so there is no last-year comparison per week.`} flex={1} tableHeaders={wkTable.headers} tableRows={wkTable.rows} insight={weekInsight}><EC option={wkOpt} onEvents={{ click: p => wkOpen(p.dataIndex) }} /></Panel>
+          <Panel title="Turnover per Week — Last 13 Weeks" subtitle={`This year · Mon–Sun weeks to ${X.reportLabel} (light bar = week still running) · click a bar for its breakdown. Weekly and detailed breakdowns exist only from April 2026; 2025 has monthly totals only, so there is no last-year comparison per week.`} flex={1} tableHeaders={wkTable.headers} tableRows={wkTable.rows} insight={weekInsight}><EC option={wkOpt} onEvents={{ click: p => wkOpen(p.dataIndex) }} /></Panel>
         </div>
         <div className="charts-col" style={{ flex: 1 }}>
           <Panel title="Melkpoeder Tonnage" subtitle={melkSalesman === 'All' ? 'Per month · this year vs last year' : `${melkSalesman.split(' ')[0]} · this year vs last year`} flex={1} controls={melkTonControls} tableHeaders={melkTonTable.headers} tableRows={melkTonTable.rows} insight={melkTonInsight}><EC option={melkTonOpt} /></Panel>
@@ -4007,7 +4028,7 @@ function Volumes({ f, setF }) {
       cell.set(k, (cell.get(k) || 0) + x); rt.set(v, (rt.get(v) || 0) + x); ct[j] += x; gt += x;
     }
     const reps = [...rt.keys()].sort((x, y) => rt.get(y) - rt.get(x));
-    const meta = weeks.map(w => { const a = X.weekMon.get(w), e = Math.min(a + 6, X.ltT); return { w, a, e, full: a + 6 <= X.ltT, n: e - a + 1 }; });
+    const meta = weeks.map(w => { const a = X.weekMon.get(w), e = Math.min(a + 6, X.reportT); return { w, a, e, full: a + 6 <= X.reportT, n: e - a + 1 }; });
     const ok = Math.abs(reps.reduce((x, v) => x + rt.get(v), 0) - gt) < 1e-6 && Math.abs(ct.reduce((x, v) => x + v, 0) - gt) < 1e-6;
     return { weeks, meta, cell, rt, ct, gt, reps, ok };
   }, [f, sel, unit, wk]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -4060,7 +4081,7 @@ function Volumes({ f, setF }) {
         </Panel>
       </div>
       <div className="charts-row">
-        <Panel title={`${unit === 'k' ? 'Tonnes' : 'Pieces'} per Verkoper, Week by Week`} subtitle={`Monday–Sunday weeks up to the last invoice (${X.ledgerLabel}); the current week is still running. Ignores the period and shows the most recent weeks; daily data starts Apr 2026. Click a cell for the customers and products behind it, or a verkoper name for their week-by-week breakdown.`} height={480} className="fin-fixed" style={{ flex: 1 }} hideToggle
+        <Panel title={`${unit === 'k' ? 'Tonnes' : 'Pieces'} per Verkoper, Week by Week`} subtitle={`Monday–Sunday weeks through ${X.reportLabel} (last invoice ${X.invoiceLabel}); the current week is still running. Ignores the period and shows the most recent weeks; daily data starts Apr 2026. Click a cell for the customers and products behind it, or a verkoper name for their week-by-week breakdown.`} height={480} className="fin-fixed" style={{ flex: 1 }} hideToggle
           controls={<><div className="view-tog">{[[4, '4 weeks'], [8, '8 weeks'], [13, '13 weeks'], [26, '26 weeks'], [0, 'All weeks']].map(([n, l]) => <button key={n} className={`vt-btn${wk === n ? ' active' : ''}`} onClick={() => setWk(n)}>{l}</button>)}</div>
             <button className="panel-btn" onClick={copyWk}>Copy table</button></>}>
           <WeekTable T={wkTbl} qf={qf} onCell={wkProof} onRep={wkRepProof} />
@@ -4717,7 +4738,7 @@ function Shell({ userName, handleLogout }) {
                   {isMob && !isOv && <button type="button" className="tb-search-btn" aria-label="Search" aria-expanded={mSearch} onClick={() => { setMSearch(v => !v); setTimeout(() => sRef.current?.querySelector('input')?.focus(), 30); }}>{mSearch ? '✕' : <IcoSearch size={18} />}</button>}
                   <LangSwitch />
                   <button className="tb-print-btn" onClick={() => window.print()} title="Export this page as a PDF via your browser's print dialog" aria-label="Export this page"><IcoDownload /><span className="tb-print-lbl">Export</span></button>
-                  <div className="live-badge" title={`Data snapshot ${X.snapshotLabel} · last invoice ${X.ledgerLabel}`}><span className="blink-dot" /><span className="tb-time-in">{time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span><span className="tb-snap">Last Update · {X.snapshotLabel}</span></div>
+                  <div className="live-badge" title={`Data snapshot ${X.snapshotLabel} · last invoice ${X.invoiceLabel} · clock shows local time`}><span className="blink-dot" /><span className="tb-time-in">{time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span><span className="tb-snap">Last Update · {X.snapshotLabel}</span></div>
                 </div>
               </div>
               {!isOv && (

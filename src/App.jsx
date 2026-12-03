@@ -1,3 +1,5 @@
+import { measure } from './utils/telemetry.js';
+import AdvancedUsage from './AdvancedUsage.jsx';
 /* ════════════════════════════════════════════════════════════════════════
    DairyTop Business Intelligence — the whole dashboard in one file.
    Data:     src/dash.json (schema 5.0.0) is the only source of figures.
@@ -9,7 +11,9 @@ import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, cre
 import { createPortal } from 'react-dom';
 import ReactECharts from 'echarts-for-react';
 import * as XLSX from 'xlsx';
-import RAW from './dash.json';
+import { signIn, signOut, validSession, readSession, loadDashJson, rpc } from './utils/dmisData.js';
+import { subscribeUsage } from './utils/realtimeUsage.js';
+import { startTracking, stopTracking, trackPage, trackFilterChange, setTrackLang, setLabelReaders, TRACKED_PAGES } from './utils/analytics.js';
 import ChatBot from './ChatBot.jsx';
 
 /* ══════════════════════════════════════════════════════════════════════
@@ -150,7 +154,9 @@ function prepare(R) {
   return X;
 }
 
-const X = prepare(RAW);
+/* The data is downloaded from Supabase after sign-in (see utils/dmisData.js) and
+   installed here with setDashData() before any page renders. */
+let X = null;
 
 /* ── Filters ────────────────────────────────────────────────────────────── */
 const DEFAULT_PRESET = 'ytdNow';
@@ -233,11 +239,12 @@ function period(f) {
 }
 
 /* Fact indexes for a list of {m,cap} with an extra predicate */
-const _monIdx = (() => {
+let _monIdx = null;
+function buildMonIdx() {
   const by = Array.from({ length: X.nM }, () => []);
   for (let i = 0; i < X.n; i++) by[X.facts.m[i]].push(i);
   return by;
-})();
+}
 function pick(list, pred) {
   if (!list) return null;
   const F = X.facts, out = [];
@@ -350,7 +357,7 @@ function arKPI(f, inPeriod) {
 
 
 /* Open order value (needs dash.json ≥ 5.0.0: order lines carry € values) */
-const hasOrderValues = (X.openLines || []).some(l => l.length >= 12);
+let hasOrderValues = false;   // set by setDashData()
 function orderValue(O) {
   const sg = new Map(O.map(o => [o[0], o[12]])); let del = 0, left = 0, unp = 0; const rows = [];
   for (const l of X.openLines || []) {
@@ -397,10 +404,11 @@ function liveMonth() {
   return { m, label: X.mLabel[m], iso: X.months[m], day: X.partial.m === m ? X.partial.day : null, rev: rev / 100 };
 }
 
-const totals = (() => {
+let totals = null;
+function buildTotals() {
   const F = X.facts; let r = 0; for (let i = 0; i < X.n; i++) r += F.r[i];
   return { revenue: r / 100, customers: X.customers.length, invoices: X.inv.length };
-})();
+}
 
 /* ── Entity aggregation straight from facts (exact, respects partial-month caps) ── */
 function aggregate(ix, keyFn) {
@@ -434,7 +442,20 @@ const repName = i => X.verkopers[X.facts.v[i]];
 
 /* The data model handed to the chatbot (it answers from the same dash.json) */
 // eslint-disable-next-line react-refresh/only-export-components
-export const DASH = { X, GROUPS, sales, applyPreset, defaultFilter, aggregate, arKPI, liveMonth, mLong, invoices, legacy, orderValue, hasOrderValues, openOrderLines, groupOfProduct, fmtFull, fmtN, fmtShare, growth };
+export const DASH = { X: null, GROUPS, sales, applyPreset, defaultFilter, aggregate, arKPI, liveMonth, mLong, invoices, legacy, orderValue, hasOrderValues, openOrderLines, groupOfProduct, fmtFull, fmtN, fmtShare, growth };
+
+/* Install a freshly downloaded dash.json: builds the model and resets every cache built from it. */
+export function setDashData(raw) {
+  X = prepare(raw);
+  _monIdx = buildMonIdx();
+  totals = buildTotals();
+  _legacyCache.clear();
+  _pg = null; _names = null;
+  hasOrderValues = (X.openLines || []).some(l => l.length >= 12);
+  DASH.X = X; DASH.hasOrderValues = hasOrderValues;
+  return X;
+}
+export const hasDashData = () => X !== null;
 
 /* ══════════════════════════════════════════════════════════════════════
    typography.js
@@ -587,7 +608,8 @@ const useLang = () => useContext(LangCtx);
 let CUR_LANG = (() => { try { return localStorage.getItem(LANG_KEY) === 'nl' ? 'nl' : 'en'; } catch { return 'en'; } })();
 
 const NL = {
-  'Invalid credentials.': 'Ongeldige inloggegevens.',
+  'Invalid credentials.': 'Ongeldige inloggegevens.', 'Signing in…': 'Bezig met inloggen…', 'Checking for the latest data': 'Controleren op de nieuwste gegevens', 'Downloading your data': 'Je gegevens worden gedownload', 'Preparing your dashboard': 'Je dashboard wordt voorbereid', 'Ready': 'Klaar', 'Try again': 'Opnieuw proberen',
+  'Cannot reach the sign-in service. Check your connection and try again.': 'De inlogdienst is niet bereikbaar. Controleer je verbinding en probeer het opnieuw.', 'Cannot reach the data service. Check your connection.': 'De gegevensdienst is niet bereikbaar. Controleer je verbinding.', 'The dashboard data could not be found.': 'De dashboardgegevens zijn niet gevonden.', 'Your session has ended. Please sign in again.': 'Je sessie is beëindigd. Log opnieuw in.',
   /* shell, login, navigation */
   'Overview': 'Overzicht', 'Dashboard': 'Dashboard', 'Overview Dashboard': 'Overzicht dashboard', 'Performance': 'Prestaties', 'Catalogue': 'Assortiment', 'Channels': 'Kanalen', 'Debtors': 'Debiteuren', 'Finance': 'Financieel',
   'Revenue Trends': 'Omzettrends', 'Verkoper': 'Verkoper', 'Sales per Verkoper': 'Verkoop per verkoper', 'Customers': 'Klanten', 'Products': 'Producten', 'Products & Prices': 'Producten & prijzen', 'Categories': 'Categorieën', 'Markets': 'Markten',
@@ -730,20 +752,20 @@ function trNL(src) {
   if (!src) return src;
   const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(src), s = m[2];
   if (!s || !/[A-Za-z]/.test(s)) return src;
-  if (!_names) {
+  if (!_names && X) {   // before sign-in there is no data yet: translate without the name list
     _names = new Set([...X.customers.map(c => c[0]), ...X.products.map(p => p[0]), ...X.verkopers, ...X.categories.map(c => c[0]), ...(X.pnl || []).map(r => r[1]), ...X.mkts]);
     _names.delete('Webshop');
   }
   if (trCache.has(s)) return m[1] + trCache.get(s) + m[3];
   let out;
   if (NL[s] != null) out = NL[s];
-  else if (_names.has(s)) out = s;
+  else if ((_names && _names.has(s))) out = s;
   else {
     out = s;
     for (const [re, rep] of NL_PHRASES) { re.lastIndex = 0; out = out.replace(re, rep); }
     /* whole segments that are dictionary entries ("Revenue · Tonnes") */
     if (out.includes(' · ')) out = out.split(' · ').map(seg => NL[seg] != null ? NL[seg] : seg).join(' · ');
-    if (!_names.has(s)) for (const [re, rep] of NL_GROUPS) { re.lastIndex = 0; out = out.replace(re, rep); }
+    if (!(_names && _names.has(s))) for (const [re, rep] of NL_GROUPS) { re.lastIndex = 0; out = out.replace(re, rep); }
     out = out.replace(/\b(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b(?=\s?['’]?\d|\s?[–-]|\s?\)|,|$)|(?<=\d\s)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b|(?<=[–-]\s?)(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/g, (w, a, b, c) => NL_MONTHS[a || b || c] || w);
   }
   if (trCache.size > 20000) trCache.clear();
@@ -797,6 +819,11 @@ function useDomTranslate(lang) {
     return () => mo.disconnect();
   }, [lang]);
 }
+/* Analytics labels are kept in English: read the original text behind any on-screen translation */
+setLabelReaders({
+  text: el => { const out = [], w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const o = _orig.get(n); out.push(o && n.nodeValue === o.nl ? o.en : n.nodeValue); } return out.join(' '); },
+  attr: (el, a) => { const o = el['_tr_' + a], cur = el.getAttribute(a); return o && cur === o.nl ? o.en : cur; },
+});
 function LangProvider({ children }) {
   const [lang, setLangS] = useState(CUR_LANG);
   const setLang = l => { CUR_LANG = l; trCache.clear(); try { localStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } setLangS(l); };
@@ -927,8 +954,8 @@ function EC({ option, onEvents, style, onAxisClick }) {
   useEffect(() => { const t = setTimeout(() => { try { inst.current?.resize(); } catch { /* ignore */ } }, 60); return () => clearTimeout(t); }, [s]);
   const keys = Object.keys(onEvents || {}).sort().join('|');
   const events = useMemo(() => {
-    const ev = { legendselectchanged: e => setHl(h => h === e.name ? null : e.name) };
-    for (const k of keys ? keys.split('|') : []) ev[k] = (...a) => live.current.onEvents[k]?.(...a);
+    const ev = { click: () => measure('chart', { name: 'data_point' }), legendselectchanged: e => { measure('chart', { name: 'legend' }); setHl(h => h === e.name ? null : e.name); } };
+    for (const k of keys ? keys.split('|') : []) ev[k] = (...a) => { measure('chart', { name: k }); live.current.onEvents[k]?.(...a); };
     return ev;
   }, [keys]);
   return <ReactECharts option={scaled} style={{ height: '100%', width: '100%', ...style }} opts={{ renderer: 'svg' }} notMerge onEvents={events} onChartReady={ready} />;
@@ -1610,6 +1637,11 @@ html,body{overscroll-behavior:none;-webkit-text-size-adjust:100%;text-size-adjus
 .welcome-box .login-credit { margin:2.6em 4.2% 0; }
 @keyframes welcome-spin { to { transform:rotate(1turn); } }
 @keyframes welcome-progress { from { transform:scaleX(.02); } to { transform:scaleX(1); } }
+.welcome-progress.welcome-real span { animation:none; transition:transform .25s ease-out; }
+.welcome-error { color:#992831; font-size:2.2em; }
+.welcome-actions { display:flex; flex-direction:column; align-items:center; gap:1.2em; margin:2.4em auto 0; width:91%; }
+.welcome-actions .login-btn { width:100%; }
+.welcome-signout { border:0; background:none; color:#17354B; font:600 1.7em Inter,system-ui,sans-serif; text-decoration:underline; cursor:pointer; }
 @media (prefers-reduced-motion:reduce) {
   .welcome-ring::before,.welcome-progress span { animation:none; }
   .welcome-progress span { transform:scaleX(var(--welcome-progress)); }
@@ -2189,20 +2221,23 @@ function Login({ onLogin }) {
     return () => clearInterval(t);
   }, [locked]);
 
-  const handle = (e) => {
+  const [busy, setBusy] = useState(false);
+  const [errMsg, setErrMsg] = useState('');
+  const handle = async (e) => {
     e.preventDefault();
-    if (locked) return;
-    const valid = (u === 'knitworks' && p === 'Knitworks@123') ||
-                  (u === 'admin' && p === '1234') ||
-                  (u === 'Jan.spiker' && p === 'Janspiker@123') ||
-                  (u === 'Johan.dairytop' && p === 'Johan@123') ||
-                  (u === 'Leon.dairytop' && p === 'LeonJonge@123') ||
-                  (u === 'Greetje.dairytop' && p === 'Dairytop@2026');
-    if (valid) {
+    if (locked || busy) return;
+    setBusy(true); setErr(false); setErrMsg('');
+    let ok = false;
+    try { await signIn(u, p); ok = true; }
+    catch (ex) {
+      if (ex.code !== 'invalid_credentials' && ex.status !== 400) { setErrMsg(ex.message === 'Failed to fetch' ? 'Cannot reach the sign-in service. Check your connection and try again.' : ex.message); setErr(true); setBusy(false); return; }
+    }
+    setBusy(false);
+    if (ok) {
       sessionStorage.removeItem('login_attempts');
       sessionStorage.removeItem('login_locked');
       sessionStorage.removeItem('login_timeleft');
-      onLogin(u);
+      onLogin(u.trim());
     } else {
       const a = attempts + 1;
       setAttempts(a);
@@ -2318,15 +2353,15 @@ function Login({ onLogin }) {
               </button>
             </div>
           </div>
-          <button type="submit" className="login-btn" disabled={locked}>
-            {locked ? `Locked — wait ${fmt_t(timeLeft)}` : 'Sign In'}
-            {!locked && (
+          <button type="submit" className="login-btn" disabled={locked || busy}>
+            {locked ? `Locked — wait ${fmt_t(timeLeft)}` : busy ? 'Signing in…' : 'Sign In'}
+            {!locked && !busy && (
               <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
                 <path d="M2 12h20m-7-7 7 7-7 7" />
               </svg>
             )}
           </button>
-          {err && <div className="login-err" role="alert">{locked ? `Locked. Wait ${fmt_t(timeLeft)}.` : 'Invalid credentials.'}</div>}
+          {err && <div className="login-err" role="alert">{locked ? `Locked. Wait ${fmt_t(timeLeft)}.` : errMsg || 'Invalid credentials.'}</div>}
         </form>
         <footer className="login-credit"><span>Powered by <strong>Knitworks</strong></span></footer>
       </section>
@@ -2334,54 +2369,54 @@ function Login({ onLogin }) {
   );
 }
 
-const WELCOME_DURATION_MS = 2500;
-const WELCOME_MESSAGES = [
-  'Preparing your analytics',
-  'Loading your dashboard',
-  'Getting your reports ready',
-  'Opening your workspace',
-  'Setting up your dashboard',
-];
-
 function getWelcomeGreeting(hour) {
   if (hour < 12) return 'Good morning';
   if (hour < 18) return 'Good afternoon';
   return 'Good evening';
 }
 
-function pickWelcomeMessages() {
-  const remaining = [...WELCOME_MESSAGES];
-  return Array.from({ length: 3 }, () => {
-    const index = Math.floor(Math.random() * remaining.length);
-    return remaining.splice(index, 1)[0];
-  });
-}
 
-function DashboardWelcome({ userName, onComplete }) {
-  const [messages] = useState(pickWelcomeMessages);
+/* Loading screen shown after sign-in (and after a refresh while still signed in).
+   It downloads and prepares the data for real; the home screen opens only when
+   everything is loaded. */
+const LOAD_STAGES = { check: 'Checking for the latest data', download: 'Downloading your data', parse: 'Preparing your dashboard', done: 'Ready' };
+function DashboardWelcome({ userName, onComplete, onSignOut }) {
   const [greeting] = useState(() => getWelcomeGreeting(new Date().getHours()));
-  const [step, setStep] = useState(0);
+  const [state, setState] = useState({ stage: 'check', pct: 0 });
+  const [error, setError] = useState(null);
+  const [attempt, setAttempt] = useState(0);
   const displayName = formatDisplayName(userName);
 
   useEffect(() => {
-    const timers = [
-      setTimeout(() => setStep(1), 800),
-      setTimeout(() => setStep(2), 1600),
-      setTimeout(onComplete, WELCOME_DURATION_MS),
-    ];
-    return () => timers.forEach(clearTimeout);
-  }, [onComplete]);
+    let alive = true;
+    setError(null); setState({ stage: 'check', pct: 0 });
+    (async () => {
+      try {
+        const raw = await loadDashJson(p => { if (alive) setState(p); });
+        if (!alive) return;
+        setState({ stage: 'parse', pct: 100 });
+        await new Promise(r => setTimeout(r, 30));          // let the label paint
+        setDashData(raw);
+        if (!alive) return;
+        setState({ stage: 'done', pct: 100 });
+        setTimeout(() => { if (alive) onComplete(); }, 250);  // short beat at 100 %
+      } catch (e) {
+        if (!alive) return;
+        if (e.code === 'no_session') { onSignOut(); return; }
+        setError(e.message === 'Failed to fetch' ? 'Cannot reach the data service. Check your connection.' : e.message);
+      }
+    })();
+    return () => { alive = false; };
+  }, [attempt, onComplete, onSignOut]);
+
+  // overall bar: check 0–8 %, download 8–90 %, prepare 90–100 %
+  const overall = state.stage === 'check' ? 4 : state.stage === 'download' ? 8 + state.pct * 0.82 : state.stage === 'parse' ? 95 : 100;
+  const label = LOAD_STAGES[state.stage], pctTxt = state.stage === 'download' ? ` · ${state.pct}%` : '';
 
   return (
     <main className="login-screen" aria-labelledby="welcome-heading">
       <div className="login-scene" aria-hidden="true" />
-      <section
-        className="login-box welcome-box"
-        style={{
-          '--welcome-duration': WELCOME_DURATION_MS + 'ms',
-          '--welcome-progress': (step + 1) / 3,
-        }}
-      >
+      <section className="login-box welcome-box" aria-busy={!error && state.stage !== 'done'}>
         <div className="login-logo">Business Intelligence</div>
         <h1 className="welcome-heading" id="welcome-heading">
           {greeting}{displayName ? ' ' + displayName : ''}, welcome back.
@@ -2393,8 +2428,22 @@ function DashboardWelcome({ userName, onComplete }) {
             <rect x="42" y="3" width="15" height="54" rx="2" />
           </svg>
         </div>
-        <p className="welcome-status" role="status">{messages[step]}</p>
-        <div className="welcome-progress" aria-hidden="true"><span /></div>
+        {error ? (
+          <>
+            <p className="welcome-status welcome-error" role="alert">{error}</p>
+            <div className="welcome-actions">
+              <button type="button" className="login-btn" onClick={() => setAttempt(n => n + 1)}>Try again</button>
+              <button type="button" className="welcome-signout" onClick={onSignOut}>Sign out</button>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="welcome-status" role="status"><span>{label}</span>{pctTxt && <span>{pctTxt}</span>}</p>
+            <div className="welcome-progress welcome-real" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(overall)}>
+              <span style={{ transform: `scaleX(${Math.max(0.02, overall / 100)})` }} />
+            </div>
+          </>
+        )}
         <footer className="login-credit"><span>Powered by <strong>Knitworks</strong></span></footer>
       </section>
     </main>
@@ -3027,7 +3076,9 @@ const CY = '#73D4F2', PY = '#0891B2';
 /* Memoised by a string key so filter objects with equal content reuse the result */
 function useSales(f, extra, deps = []) {
   const key = filterKey(f) + '|' + deps.join('|');
-  return useMemo(() => sales(f, extra), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const result = useMemo(() => sales(f, extra), [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { measure('filter_result', { count: result.cur.length }); }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return result;
 }
 function useLegacy(f) {
   const key = dimsKey(f);
@@ -3127,6 +3178,7 @@ function ProofProvider({ children }) {
 }
 
 function ProofDrawer({ cfg, close }) {
+  useEffect(() => { measure('drilldown', { name: 'proof', count: cfg.list?.rows?.length ?? 0 }); }, [cfg]);
   const dims0 = cfg.dims || ['month', 'group', 'verkoper', 'customer', 'product', 'market', 'category'];
   const dims = dims0.includes('week') ? dims0 : (dims0.includes('month') ? [...dims0.slice(0, dims0.indexOf('month') + 1), 'week', ...dims0.slice(dims0.indexOf('month') + 1)] : [...dims0, 'week']);
   const [dim, setDim] = useState(dims[0]);
@@ -4540,6 +4592,255 @@ function FinLedger({ f }) {
    Every figure comes from dash.json (src/data/model.js). */
 const ICONS = Object.fromEntries(Object.entries(import.meta.glob('./assets/icons/*.png', { eager: true, import: 'default' })).map(([k, v]) => [k.split('/').pop().replace(/^icon-|\.png$/g, ''), v]));
 
+/* ═══════════════════════════════════════════════════════════════════════
+   Usage.jsx — admin-only page analytics (14 pages × 3 horizontal sections)
+   Section n.1 / n.2 / n.3 = top / middle / bottom third of page n's full height.
+   ═══════════════════════════════════════════════════════════════════════ */
+const USAGE_ICON = (
+  <svg width="30" height="30" viewBox="0 0 32 32" aria-hidden="true">
+    <rect x="3" y="4" width="26" height="24" rx="4" fill="#1F3741" stroke="#40BCF3" strokeWidth="1.5" />
+    {[0, 1, 2].map(r => [0, 1, 2].map(c => <rect key={r + '-' + c} x={7 + c * 6.6} y={8 + r * 6} width="5.4" height="4.6" rx="1.2" fill="#40BCF3" opacity={[[0.95, 0.75, 0.4], [0.7, 0.5, 0.25], [0.45, 0.3, 0.15]][r][c]} />))}
+  </svg>
+);
+const ugPl = (n, one, many) => `${fmtN(n)} ${n === 1 ? one : many}`;
+const UG_RANGES = [['today', 'Today'], ['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['180', '6 months']];
+const UG_METRICS = [['ms', 'Time'], ['reach', 'Reach'], ['clicks', 'Clicks']];
+const ugDur = ms => { const s = Math.round((ms || 0) / 1000); if (!s) return '—'; if (s < 60) return s + 's'; const m = Math.floor(s / 60); if (m < 60) return `${m}m ${String(s % 60).padStart(2, '0')}s`; return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}m`; };
+const ugIST = t => t ? new Date(t).toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) + ' IST' : '—';
+const ugPct = (a, b) => b ? Math.round(a / b * 100) + '%' : '—';
+const UG_CSS = `
+.ug-bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;flex-shrink:0;padding:10px 12px;background:#fff;border:1px solid var(--border,#E2E9EC);border-radius:6px;}
+.ug-seg{display:inline-flex;border:1px solid #C8D8DE;border-radius:6px;overflow:hidden;}
+.ug-seg button{border:0;background:#fff;color:#1F3741;font:600 12px Inter,system-ui,sans-serif;padding:7px 11px;cursor:pointer;border-right:1px solid #E2E9EC;transition:background .15s,color .15s;}
+.ug-seg button:last-child{border-right:0;}
+.ug-seg button:hover{background:#EEF8FE;}
+.ug-seg button.on{background:#1F3741;color:#fff;}
+.ug-session-control{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;}
+.ug-session-control .ug-lbl{color:#D7EAF3;}
+.ug-session-select{max-width:100%;width:340px;text-overflow:ellipsis;}
+.ug-sel{height:32px;border:1px solid #C8D8DE;border-radius:6px;padding:0 10px;font:600 12px Inter,system-ui,sans-serif;color:#1F3741;background:#fff;min-width:170px;}
+.ug-lbl{font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:#5F7078;}
+.ug-meta{margin-left:auto;font-size:12px;color:#5F7078;display:flex;align-items:center;gap:8px;}
+.ug-flash{display:inline-block;border-radius:4px;padding:0 3px;margin:0 -3px;animation:ugFlash 1.8s ease-out;}
+@keyframes ugFlash{0%{background:rgba(64,188,243,.45);box-shadow:0 0 0 3px rgba(64,188,243,.25)}100%{background:transparent;box-shadow:0 0 0 0 transparent}}
+@media (prefers-reduced-motion:reduce){.ug-flash{animation:none}}
+.ug-live{display:inline-flex;align-items:center;gap:6px;font:600 11.5px Inter,system-ui,sans-serif;padding:4px 9px;border-radius:999px;border:1px solid #C8D8DE;color:#5F7078;background:#fff;}
+.ug-live::before{content:"";width:7px;height:7px;border-radius:50%;background:#9AAEB8;}
+.ug-live-live{color:#1E7A4B;border-color:#9FD5B6;background:#EEF9F2;}
+.ug-live-live::before{background:#2E9B62;box-shadow:0 0 0 0 rgba(46,155,98,.5);animation:ugPulse 1.8s infinite;}
+.ug-live-reconnecting::before{background:#E5A93D;}
+@keyframes ugPulse{0%{box-shadow:0 0 0 0 rgba(46,155,98,.45)}70%{box-shadow:0 0 0 7px rgba(46,155,98,0)}100%{box-shadow:0 0 0 0 rgba(46,155,98,0)}}
+@media (prefers-reduced-motion:reduce){.ug-live-live::before{animation:none}}
+.ug-refresh{border:1px solid #C8D8DE;background:#fff;border-radius:6px;padding:6px 10px;font:600 12px Inter,system-ui,sans-serif;color:#1F3741;cursor:pointer;}
+.ug-refresh:hover{border-color:#40BCF3;background:#EEF8FE;}
+.ug-heat{display:grid;grid-template-columns:minmax(150px,1.3fr) repeat(3,minmax(84px,1fr)) minmax(76px,.7fr);gap:4px;font-size:12px;min-width:520px;}
+.ug-heat-wrap{overflow:auto;height:100%;padding:2px 2px 6px;}
+.ug-h{font-size:10.5px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:#5F7078;padding:4px 6px;text-align:center;position:sticky;top:0;background:#fff;z-index:1;}
+.ug-h.l{text-align:left;}
+.ug-pg{display:flex;align-items:center;gap:8px;padding:4px 8px;color:#0D1C29;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ug-no{display:inline-flex;align-items:center;justify-content:center;min-width:22px;height:20px;border-radius:10px;background:#E8F5FD;color:#0A73C2;font:700 11px 'JetBrains Mono',monospace;}
+.ug-cell{border-radius:5px;padding:5px 6px 4px;text-align:center;line-height:1.2;transition:transform .12s, box-shadow .12s;cursor:default;}
+.ug-cell:hover{transform:translateY(-1px);box-shadow:0 0 0 1.5px #40BCF3;}
+.ug-cell b{display:block;font:700 12.5px 'JetBrains Mono',monospace;}
+.ug-cell small{display:block;font-size:10px;opacity:.85;margin-top:1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.ug-sec{font:600 9.5px 'JetBrains Mono',monospace;}
+.ug-tot{padding:6px;text-align:center;font:700 12px 'JetBrains Mono',monospace;color:#1F3741;align-self:center;}
+.ug-legend{display:flex;align-items:center;gap:6px;font-size:11px;color:#5F7078;}
+.ug-ramp{width:90px;height:8px;border-radius:4px;background:linear-gradient(90deg,rgba(64,188,243,.10),rgba(64,188,243,.55),#0A73C2);}
+.ug-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:40px 12px;color:#5F7078;text-align:center;font-size:13px;}
+.ug-empty b{color:#1F3741;font-size:14px;}
+@media (max-width:768px){.ug-meta{margin-left:0;width:100%;}.ug-sel{flex:1;min-width:0;}.ug-seg{flex-wrap:wrap;}}
+@media (max-width:768px){
+  .page-area .chart-panel.ug-panel .cp-body{height:auto !important;min-height:0 !important;max-height:460px !important;overflow:auto !important;contain:none !important;}
+  .page-area .chart-panel.ug-panel.ug-chart .cp-body{height:300px !important;max-height:300px !important;overflow:hidden !important;}
+  .page-area .chart-panel.ug-panel .cp-body .tbl-wrap{height:auto !important;max-height:none !important;}
+  .page-area .chart-panel.ug-panel.ug-heat-panel .cp-body{max-height:none !important;overflow:visible;}
+  .ug-heat-panel .ug-heat-wrap{height:auto;overflow:visible;}
+}
+@media (max-width:600px){
+  .ug-heat{grid-template-columns:minmax(86px,1.05fr) repeat(3,minmax(0,1fr));min-width:0;gap:3px;}
+  .ug-heat .ug-tot,.ug-heat .ug-h.tot{display:none;}
+  .ug-pg{white-space:normal;font-size:11px;gap:5px;padding:3px 2px;line-height:1.15;}
+  .ug-no{min-width:18px;height:17px;font-size:10px;}
+  .ug-h{font-size:9.5px;padding:3px 2px;}
+  .ug-cell{padding:4px 2px 3px;}
+  .ug-cell b{font-size:11.5px;}
+  .ug-cell small{font-size:9px;}
+  .ug-legend{flex-wrap:wrap;}
+}
+`;
+
+function Usage() {
+  const [range, setRange] = useState('30');
+  const [user, setUser] = useState('');
+  const [metric, setMetric] = useState('ms');
+  const [data, setData] = useState(null);
+  const [state, setState] = useState('loading');   // loading | ready | error | denied
+  const [stamp, setStamp] = useState(null);
+  const [nonce, setNonce] = useState(0);
+  const pageLabel = useMemo(() => { const m = {}; NAV.forEach(s => s.items.forEach(i => { m[i.id] = i.label; })); return n => m[TRACKED_PAGES[n - 1]] || '—'; }, []);
+
+  useEffect(() => {
+    let live = true;
+    const now = new Date(), to = new Date(now.getTime() + 60_000);
+    let from;
+    if (range === 'today') {   // since midnight IST
+      const ist = new Date(now.getTime() + 5.5 * 3600_000); ist.setUTCHours(0, 0, 0, 0);
+      from = new Date(ist.getTime() - 5.5 * 3600_000);
+    } else from = new Date(now.getTime() - (+range) * 86400_000);
+    setState(s => s === 'ready' ? 'ready' : 'loading');
+    rpc('dmis_usage', { p_from: from.toISOString(), p_to: to.toISOString(), p_user: user || null })
+      .then(d => { if (!live) return; flashOn.current = liveFetch.current; liveFetch.current = false; gen.current += 1; setData(d); setState('ready'); setStamp(new Date()); })
+      .catch(e => { if (live) setState(e.status === 401 || e.status === 403 || /admin/.test(e.message) ? 'denied' : 'error'); });
+    return () => { live = false; };
+  }, [range, user, nonce]);
+  /* live: Supabase Realtime signal on each saved batch of events (admin-only private channel) */
+  const [live, setLive] = useState('off');           // off | live | reconnecting | denied
+  // Highlight a number briefly only when a live update changed it (not on first load, filter changes or manual refresh).
+  const liveFetch = useRef(false), flashOn = useRef(false), gen = useRef(0), prevV = useRef({}), flashGen = useRef({});
+  const fl = (id, v) => {
+    const k = String(v), was = prevV.current[id];
+    if (was !== k) { if (flashOn.current && was !== undefined) flashGen.current[id] = gen.current; prevV.current[id] = k; }
+    return flashGen.current[id] === gen.current ? <span key={k} className="ug-flash">{v}</span> : v;
+  };
+  const [lastAct, setLastAct] = useState(null);
+  useEffect(() => {
+    let t = null;
+    const stop = subscribeUsage({
+      onStatus: setLive,
+      onActivity: () => { setLastAct(new Date()); clearTimeout(t); t = setTimeout(() => { liveFetch.current = true; setNonce(n => n + 1); }, 1000); },
+    });
+    return () => { clearTimeout(t); stop(); };
+  }, []);
+  useEffect(() => { const iv = setInterval(() => setNonce(n => n + 1), 60_000); return () => clearInterval(iv); }, []);
+
+  const D = data || {};
+  const K = D.kpi || {};
+  const pages = D.pages || [];
+  const heat = D.heat || [];
+  const opensOf = n => pages.find(p => p.page_no === n)?.opens || 0;
+  const cellVal = c => metric === 'ms' ? c.ms : metric === 'clicks' ? c.clicks : (opensOf(c.page_no) ? c.seen / opensOf(c.page_no) : 0);
+  const max = Math.max(0, ...heat.map(cellVal));
+  const cellText = c => metric === 'ms' ? ugDur(c.ms) : metric === 'clicks' ? (c.clicks ? fmtN(c.clicks) : '—') : ugPct(c.seen, opensOf(c.page_no));
+  const cellSub = c => metric === 'ms' ? (c.seen ? ugPl(c.seen, 'view', 'views') : '') : metric === 'clicks' ? (c.ms ? ugDur(c.ms) : '') : (c.seen ? `${fmtN(c.seen)} of ${fmtN(opensOf(c.page_no))}` : '');
+  const shade = v => {
+    if (!v || !max) return { background: '#F3F7FA', color: '#9AAEB8' };
+    const k = v / max;
+    return k > 0.62 ? { background: `rgba(10,115,194,${0.62 + 0.38 * k})`, color: '#fff' } : { background: `rgba(64,188,243,${0.10 + 0.62 * k})`, color: '#0D1C29' };
+  };
+  const pageTot = n => { const p = pages.find(x => x.page_no === n) || {}; return metric === 'ms' ? ugDur(p.ms) : metric === 'clicks' ? (p.clicks ? fmtN(p.clicks) : '—') : (p.opens ? fmtN(p.opens) + ' opens' : '—'); };
+  const has = (K.opens || 0) + (K.clicks || 0) > 0;
+
+  const heatRows = heat.map(c => [`${c.page_no}.${c.band}`, pageLabel(c.page_no), ['Top', 'Middle', 'Bottom'][c.band - 1], ugDur(c.ms), ugPct(c.seen, opensOf(c.page_no)), fmtN(c.clicks)]);
+  const dailyOpt = useMemo(() => {
+    const d = D.daily || [];
+    return {
+      tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: p => { const r = d[p[0].dataIndex]; return `<strong>${p[0].name}</strong><br/>Time on pages: ${ugDur(r.ms)}<br/>Users: ${r.users} · Sessions: ${r.sessions} · Page opens: ${r.opens}`; } },
+      grid: { left: 8, right: 14, top: 14, bottom: 6, containLabel: true },
+      xAxis: { type: 'category', data: d.map(r => new Date(r.day + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short' })), axisLabel: { ...AX, hideOverlap: true }, axisTick: { show: false }, axisLine: { lineStyle: { color: '#E2E9EC' } } },
+      yAxis: { type: 'value', minInterval: 1, axisLabel: { ...AX, formatter: v => v + 'm' }, splitLine: SPLIT },
+      series: [{ name: 'Minutes on pages', type: 'bar', barMaxWidth: 22, data: d.map(r => Math.round(r.ms / 6000) / 10), itemStyle: { color: '#40BCF3', borderRadius: [4, 4, 0, 0] } }],
+    };
+  }, [D.daily]);
+
+  if (state === 'denied') return <div className="page-area" key="usage"><style>{UG_CSS}</style><div className="ug-empty"><b>Admin only</b>This page is available to the DMIS admin account.</div></div>;
+
+  return (
+    <div className="page-area fin-scroll" key="usage">
+      <style>{UG_CSS}</style>
+      <div className="ug-bar">
+        <span className="ug-lbl">Period</span>
+        <div className="ug-seg">{UG_RANGES.map(([k, l]) => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{l}</button>)}</div>
+        <span className="ug-lbl">User</span>
+        <select className="ug-sel" value={user} onChange={e => setUser(e.target.value)}>
+          <option value="">All users</option>
+          {(D.users || []).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+        </select>
+        <div className="ug-meta">
+          {state === 'error' ? <span style={{ color: '#D95C5C' }}>Could not load the usage data</span> : stamp && <span>Updated {stamp.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}{lastAct ? ` · last activity ${lastAct.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</span>}
+          <span className={`ug-live ug-live-${live}`} title={live === 'live' ? 'Updates within seconds of new activity (Supabase Realtime)' : 'Live updates unavailable — refreshing every minute'}>{live === 'live' ? 'Live' : live === 'reconnecting' ? 'Reconnecting…' : 'Every minute'}</span>
+          <button className="ug-refresh" onClick={() => setNonce(n => n + 1)}>↻ Refresh</button>
+        </div>
+      </div>
+      <div className="kpi-strip">
+        <Kpi color="blue" label="Active users" value={state === 'loading' && !data ? '…' : fl('users', fmtN(K.users || 0))} sub={ugPl(K.sessions || 0, 'session', 'sessions')} />
+        <Kpi color="navy" label="Page opens" value={fl('opens', fmtN(K.opens || 0))} sub={`${fmtN(pages.filter(p => p.opens).length)} of 14 pages used`} />
+        <Kpi color="teal" label="Time on pages" value={fl('ms', ugDur(K.ms))} sub={`Avg session ${ugDur(K.avg_session_ms)}`} />
+        <Kpi color="sky" label="Clicks" value={fl('clicks', fmtN(K.clicks || 0))} sub={ugPl(K.filters || 0, 'filter change', 'filter changes')} />
+        <Kpi color="amber" label="Chatbot picks" value={fl('chat', fmtN(K.chat || 0))} sub="Tiles and questions" />
+      </div>
+      <div className="charts-row">
+        <Panel title="Section Heatmap" subtitle="Each page split into three: n.1 top · n.2 middle · n.3 bottom third of the full page" height={690} className="fin-fixed ug-panel ug-heat-panel" style={{ flex: 1 }}
+          tableHeaders={['Section', 'Page', 'Part', 'Time', 'Reach', 'Clicks']} tableRows={heatRows}
+          controls={<div className="ug-seg">{UG_METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>}>
+          {!has && state === 'ready' ? <div className="ug-empty"><b>No activity in this period yet</b>Usage appears here as soon as pages are opened.</div> : (
+            <div className="ug-heat-wrap">
+              <div className="ug-heat">
+                <div className="ug-h l">Page</div><div className="ug-h">Top · n.1</div><div className="ug-h">Middle · n.2</div><div className="ug-h">Bottom · n.3</div><div className="ug-h tot">Page total</div>
+                {Array.from({ length: 14 }, (_, i) => i + 1).map(n => (
+                  <div key={n} style={{ display: 'contents' }}>
+                    <div className="ug-pg" title={pageLabel(n)}><span className="ug-no">{n}</span>{pageLabel(n)}</div>
+                    {[1, 2, 3].map(b => {
+                      const c = heat.find(h => h.page_no === n && h.band === b) || { page_no: n, band: b, ms: 0, seen: 0, clicks: 0 };
+                      return (
+                        <div key={b} className="ug-cell" style={shade(cellVal(c))}
+                          title={`${n}.${b} · ${pageLabel(n)} (${['top', 'middle', 'bottom'][b - 1]} third)\nTime: ${ugDur(c.ms)}\nReached in ${fmtN(c.seen)} of ${fmtN(opensOf(n))} visits (${ugPct(c.seen, opensOf(n))})\nClicks: ${fmtN(c.clicks)}`}>
+                          <b>{fl(`h${metric}${n}.${b}`, cellText(c))}</b><small><span className="ug-sec">{n}.{b}</span>{cellSub(c) && ' · ' + cellSub(c)}</small>
+                        </div>
+                      );
+                    })}
+                    <div className="ug-tot">{pageTot(n)}</div>
+                  </div>
+                ))}
+              </div>
+              <div className="ug-legend" style={{ marginTop: 10 }}>
+                <span>{metric === 'ms' ? 'Less time' : metric === 'clicks' ? 'Fewer clicks' : 'Seldom reached'}</span><span className="ug-ramp" /><span>{metric === 'ms' ? 'More time' : metric === 'clicks' ? 'More clicks' : 'Always reached'}</span>
+                <span style={{ marginLeft: 10 }}>Reach = share of visits to the page that scrolled to that section</span>
+              </div>
+            </div>
+          )}
+        </Panel>
+      </div>
+      <div className="charts-row">
+        <Panel title="Users" subtitle="Who uses DMIS, how much and on which device" height={300} className="fin-fixed ug-panel" style={{ flex: 1.3 }} hideToggle>
+          <InlineTable height="100%" headers={['User', 'Sessions', 'Page opens', 'Time', 'Clicks', 'Most time on', 'Devices', 'Last seen']}
+            rows={(D.by_user || []).map(u => [u.name, fmtN(u.sessions), fmtN(u.opens), ugDur(u.ms), fmtN(u.clicks), u.top_page ? `${u.top_page} · ${pageLabel(u.top_page)}` : '—', (u.devices || []).join(', ') || '—', ugIST(u.last_at)])} />
+        </Panel>
+        <Panel title="Daily Activity" subtitle="Minutes on pages per day (IST)" height={300} className="fin-fixed ug-panel ug-chart" style={{ flex: 1 }}
+          tableHeaders={['Day', 'Users', 'Sessions', 'Page opens', 'Time']} tableRows={(D.daily || []).map(r => [r.day, fmtN(r.users), fmtN(r.sessions), fmtN(r.opens), ugDur(r.ms)])}>
+          {(D.daily || []).length ? <EC option={dailyOpt} /> : <div className="ug-empty">No activity yet</div>}
+        </Panel>
+      </div>
+      <div className="charts-row">
+        <Panel title="Pages" subtitle="Opens, time and clicks per page" height={300} className="fin-fixed ug-panel" style={{ flex: 1 }} hideToggle>
+          <InlineTable height="100%" headers={['#', 'Page', 'Opens', 'Users', 'Time', 'Avg per visit', 'Clicks']}
+            rows={pages.map(p => [p.page_no, pageLabel(p.page_no), fmtN(p.opens), fmtN(p.users), ugDur(p.ms), ugDur(p.avg_visit_ms), fmtN(p.clicks)])} />
+        </Panel>
+        <Panel title="Most Clicked" subtitle="Section › panel › control" height={300} className="fin-fixed ug-panel" style={{ flex: 1.2 }} hideToggle>
+          <InlineTable height="100%" searchable headers={['Section', 'Page', 'What was clicked', 'Clicks', 'Users']}
+            rows={(D.clicks || []).map(c => [c.section || '—', c.page_no ? pageLabel(c.page_no) : '—', c.target, fmtN(c.n), fmtN(c.users)])} />
+        </Panel>
+      </div>
+      <div className="charts-row">
+        <Panel title="Filters Used" subtitle="Filter changes per page" height={280} className="fin-fixed ug-panel" style={{ flex: 1 }} hideToggle>
+          <InlineTable height="100%" headers={['Page', 'Filter', 'Set to', 'Times']}
+            rows={(D.filters || []).map(r => [r.page_no ? pageLabel(r.page_no) : '—', r.target, r.value || '—', fmtN(r.n)])} />
+        </Panel>
+        <Panel title="Chatbot" subtitle="Tiles and questions picked" height={280} className="fin-fixed ug-panel" style={{ flex: 1 }} hideToggle>
+          <InlineTable height="100%" headers={['Picked', 'Times', 'Users']} rows={(D.chat || []).map(r => [r.target, fmtN(r.n), fmtN(r.users)])} />
+        </Panel>
+      </div>
+      <div className="charts-row">
+        <Panel title="Recent Page Opens" subtitle="Latest 60 · time spent and how far down the page they got" height={320} className="fin-fixed ug-panel" style={{ flex: 1 }} hideToggle>
+          <InlineTable height="100%" searchable headers={['When', 'User', 'Page', 'Device', 'Time', 'Deepest section']}
+            rows={(D.recent || []).map(r => [ugIST(r.at), r.name, `${r.page_no} · ${pageLabel(r.page_no)}`, r.device || '—', ugDur(r.ms), r.deepest ? `${r.page_no}.${r.deepest}` : '—'])} />
+        </Panel>
+      </div>
+      <AdvancedUsage range={range} user={user} nonce={nonce} Panel={Panel} pageLabel={pageLabel} liveData={DASH} users={D.users || []} />
+    </div>
+  );
+}
+
 const NAV = [
   { section: 'Overview', items: [{ id: 'overview', icon: '▦', label: 'Dashboard', desc: 'Live KPIs & monthly trend' }, { id: 'revenue', icon: '↗', label: 'Revenue Trends', desc: 'Revenue over time & period comparison' }] },
   { section: 'Performance', items: [{ id: 'salesreps', icon: '◈', label: 'Verkoper', desc: 'Verkoper leaderboard & rankings' }, { id: 'ck-volumes', icon: '▤', label: 'Sales per Verkoper', desc: 'Tonnes and pieces per verkoper and product line' }, { id: 'customers', icon: '⬡', label: 'Customers', desc: 'Customers by revenue' }] },
@@ -4548,7 +4849,7 @@ const NAV = [
   { section: 'Debtors', items: [{ id: 'ck-receivables', icon: '€', label: 'Receivables', desc: 'Open invoices, ageing and the debtors tie-out' }] },
   { section: 'Finance', items: [{ id: 'plsummary', icon: '⟡', label: 'P&L Summary', desc: 'Margins & result from the books' }, { id: 'finrevcosts', icon: '↕', label: 'Revenue & Costs', desc: 'Revenue vs cost accounts' }, { id: 'finledger', icon: '≣', label: 'Ledger', desc: 'Every account in the books' }] },
 ];
-const PAGE_NAMES = { 'ck-volumes': 'Sales per Verkoper', 'ck-receivables': 'Receivables', 'ck-products': 'Products & Prices', 'ck-markets': 'Markets', overview: 'Overview Dashboard', revenue: 'Revenue Trends', salesreps: 'Verkoper', customers: 'Customers', products: 'Product Analysis', categories: 'Category Breakdown', channels: 'Channel Mix', plsummary: 'P&L Summary', finrevcosts: 'Revenue & Costs', finledger: 'Ledger' };
+const PAGE_NAMES = { 'ck-volumes': 'Sales per Verkoper', 'ck-receivables': 'Receivables', 'ck-products': 'Products & Prices', 'ck-markets': 'Markets', overview: 'Overview Dashboard', revenue: 'Revenue Trends', salesreps: 'Verkoper', customers: 'Customers', products: 'Product Analysis', categories: 'Category Breakdown', channels: 'Channel Mix', plsummary: 'P&L Summary', finrevcosts: 'Revenue & Costs', finledger: 'Ledger', usage: 'Usage' };
 
 const SUGGESTED_QUESTIONS = {
   overview: ['How much have we sold this month so far?', 'What is the projected turnover this month?', 'What are the open orders for Kalverhuisvesting?', 'How much milk powder did we sell this year?'],
@@ -4578,7 +4879,7 @@ const IGNORES = {
   finledger: 'Books are company-wide: verkoper, group and market filters do not apply',
 };
 
-function Sidebar({ page, setPage, sideOpen, setSideOpen, setHighlightQuery, stats, handleLogout, localPages }) {
+function Sidebar({ page, setPage, sideOpen, setSideOpen, setHighlightQuery, stats, handleLogout, localPages, nav = NAV }) {
   const [peek, setPeek] = useState(false);
   const collapsed = !peek;
   const [fly, setFly] = useState(null);
@@ -4593,14 +4894,14 @@ function Sidebar({ page, setPage, sideOpen, setSideOpen, setHighlightQuery, stat
             <div className="sb-tag">Business Intelligence</div>
           </div>
           <nav className="nav">
-            {NAV.map((s, i) => (
+            {nav.map((s, i) => (
               <div key={i}>
                 {i > 0 && <div className="nav-divider" />}
                 <div className="nav-section">{s.section}</div>
                 {s.items.map(item => (
                   <div key={item.id} className={`nav-item${page === item.id ? ' active' : ''}${fly?.id === item.id ? ' hovered' : ''}`} onClick={() => goTo(item.id)}
                     onMouseEnter={e => hover(e, item)} onMouseLeave={() => setFly(null)} role="button" tabIndex={0} onKeyDown={e => e.key === 'Enter' && goTo(item.id)}>
-                    <span className="nav-icon">{ICONS[item.id] ? <img src={ICONS[item.id]} alt={item.label} draggable="false" /> : item.icon}</span>
+                    <span className="nav-icon">{ICONS[item.id] ? <img src={ICONS[item.id]} alt={item.label} draggable="false" /> : item.svg || item.icon}</span>
                     <span className="nav-label">{item.label}{localPages.includes(item.id) && <span className="nav-local" title="This page uses its own filters">●</span>}</span>
                     {page === item.id && <span className="nav-pip" />}
                   </div>
@@ -4653,6 +4954,19 @@ function Shell({ userName, handleLogout }) {
     return () => clearTimeout(t);
   }, [z]);
   useEffect(() => { sessionStorage.setItem('dairytop_last_page', page); }, [page]);
+  /* page analytics (14 pages x 3 sections) and the admin-only Usage page */
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => { rpc('dmis_is_admin').then(v => { const ok = v === true; setIsAdmin(ok); if (!ok) setPage(p => (p === 'usage' ? 'overview' : p)); }).catch(() => {}); }, []);
+  useEffect(() => { startTracking({ lang: uiLang }); return () => stopTracking(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setTrackLang(uiLang); }, [uiLang]);
+  useEffect(() => { trackPage(page); }, [page]);
+  const prevF = useRef({ page, f });
+  useEffect(() => {
+    const p = prevF.current;
+    if (p.page === page && p.f !== f) trackFilterChange(p.f, f, (k, v) => (k === 'from' || k === 'to') ? X.mLabel[v] : k === 'preset' ? (presetList().find(o => o[0] === v)?.[1] || String(v)) : String(v ?? ''));
+    prevF.current = { page, f };
+  }, [page, f]);
+  const nav = useMemo(() => isAdmin ? [...NAV, { section: 'Admin', items: [{ id: 'usage', icon: '◔', svg: USAGE_ICON, label: 'Usage', desc: 'Page analytics: 14 pages × 3 sections' }] }] : NAV, [isAdmin]);
   useEffect(() => {
     const go = () => liveChartInstances.forEach(i => { try { i.resize(); } catch { /* ignore */ } });
     const ts = [60, 200, 400, 800].map(ms => setTimeout(go, ms));
@@ -4694,7 +5008,7 @@ function Shell({ userName, handleLogout }) {
   const P = period(f);
   const stats = useMemo(() => ({ period: `${X.mLabel[f.from]} – ${X.mLabel[f.to]}`, invoices: invoices(f, P.months.filter(m => !X.isPortalM[m])).length.toLocaleString('de-DE'), customers: (f.reps.length || f.mkts.length ? X.customers.filter(c => (!f.reps.length || f.reps.includes(c[2])) && (!f.mkts.length || f.mkts.includes(c[1]))).length : totals.customers).toLocaleString('de-DE') }), [f, P]);
   const live = liveMonth();
-  const isOv = page === 'overview';
+  const isOv = page === 'overview', isUsage = page === 'usage', bare = isOv || isUsage;
   const props = { f, setF, highlightQuery: hl, page };
   const render = () => {
     switch (page) {
@@ -4712,6 +5026,7 @@ function Shell({ userName, handleLogout }) {
       case 'plsummary': return <PLSummary {...props} />;
       case 'finrevcosts': return <FinRevCosts {...props} />;
       case 'finledger': return <FinLedger {...props} />;
+      case 'usage': return <Usage />;
       default: return <Overview go={setPage} />;
     }
   };
@@ -4722,26 +5037,26 @@ function Shell({ userName, handleLogout }) {
         <div className="app">
           <button className="mob-toggle" onClick={() => setSideOpen(v => !v)} aria-label="Menu">{sideOpen ? '✕' : '☰'}</button>
           <div className={`mob-overlay${sideOpen ? ' open' : ''}`} onClick={() => setSideOpen(false)} />
-          <Sidebar page={page} setPage={setPage} sideOpen={sideOpen} setSideOpen={setSideOpen} setHighlightQuery={setHl} stats={stats} handleLogout={handleLogout} localPages={PF.localPages} />
+          <Sidebar page={page} setPage={setPage} sideOpen={sideOpen} setSideOpen={setSideOpen} setHighlightQuery={setHl} stats={stats} handleLogout={handleLogout} localPages={PF.localPages} nav={nav} />
           <div className="main">
-            <div ref={tbRef} className={`topbar${isOv ? ' topbar-overview' : ''}${isMob && mSearch && !isOv ? ' m-search' : ''}`}>
+            <div ref={tbRef} className={`topbar${bare ? ' topbar-overview' : ''}${isMob && mSearch && !bare ? ' m-search' : ''}`}>
               <div className="tb-row1">
                 <div className="tb-titlewrap">
                   <div className="tb-title">{PAGE_NAMES[page]}</div>
                   <div className="tb-sub">
-                    {isOv ? <span>Live view · Current month ({live.label}{live.day ? `, to ${live.day}` : ''}) · not affected by filters</span>
+                    {isUsage ? <span>Admin · page analytics · 14 pages × 3 sections</span> : isOv ? <span>Live view · Current month ({live.label}{live.day ? `, to ${live.day}` : ''}) · not affected by filters</span>
                       : <><span>{P.label}</span>{P.cmp && <><span className="tb-sep">·</span><span>vs {P.cmpLabel}</span></>}<span className="tb-sep">·</span><span>{f.grps.length ? f.grps.join(', ') : 'All products'}</span></>}
                   </div>
                 </div>
                 <div className="tb-right">
-                  {isOv && <PageZoom z={z} setZ={setZ} />}
-                  {isMob && !isOv && <button type="button" className="tb-search-btn" aria-label="Search" aria-expanded={mSearch} onClick={() => { setMSearch(v => !v); setTimeout(() => sRef.current?.querySelector('input')?.focus(), 30); }}>{mSearch ? '✕' : <IcoSearch size={18} />}</button>}
+                  {bare && <PageZoom z={z} setZ={setZ} />}
+                  {isMob && !bare && <button type="button" className="tb-search-btn" aria-label="Search" aria-expanded={mSearch} onClick={() => { setMSearch(v => !v); setTimeout(() => sRef.current?.querySelector('input')?.focus(), 30); }}>{mSearch ? '✕' : <IcoSearch size={18} />}</button>}
                   <LangSwitch />
                   <button className="tb-print-btn" onClick={() => window.print()} title="Export this page as a PDF via your browser's print dialog" aria-label="Export this page"><IcoDownload /><span className="tb-print-lbl">Export</span></button>
                   <div className="live-badge" title={`Data snapshot ${X.snapshotLabel} · last invoice ${X.invoiceLabel} · clock shows local time`}><span className="blink-dot" /><span className="tb-time-in">{time.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}</span><span className="tb-snap">Last Update · {X.snapshotLabel}</span></div>
                 </div>
               </div>
-              {!isOv && (
+              {!bare && (
                 <div className="tb-search" ref={sRef}>
                   <span className="tb-search-icon"><IcoSearch size={17} /></span>
                   <input type="text" placeholder="Find a customer, product, verkoper…" value={q} onChange={e => { setQ(e.target.value); setOpen(true); }} onFocus={() => setOpen(true)}
@@ -4757,7 +5072,7 @@ function Shell({ userName, handleLogout }) {
                 </div>
               )}
             </div>
-            {!isOv && <FilterBar f={f} setF={setF} corner={<PageZoom z={z} setZ={setZ} />} resetAll={PF.resetAll} ignores={IGNORES[page]} grainUsed={!FINANCE.has(page)} />}
+            {!bare && <FilterBar f={f} setF={setF} corner={<PageZoom z={z} setZ={setZ} />} resetAll={PF.resetAll} ignores={IGNORES[page]} grainUsed={!FINANCE.has(page)} />}
             {render()}
           </div>
           <ScrollHint watchKey={page} disabled={sideOpen} />
@@ -4768,15 +5083,31 @@ function Shell({ userName, handleLogout }) {
   );
 }
 
+/* Per-visit view state (last page, page filters). Cleared at sign-out and at sign-in, so every
+   sign-in starts on the Dashboard with default filters, whoever signs in. The sign-in lockout
+   counters and device preferences (language, zoom, chatbot position) are kept. */
+const VIEW_KEYS = ['dairytop_last_page', KEY];
+function clearViewState() { VIEW_KEYS.forEach(k => { try { sessionStorage.removeItem(k); } catch { /* ignore */ } }); }
+
 export default function App() {
-  const [showWelcome, setShowWelcome] = useState(false);
-  const finishWelcome = useCallback(() => setShowWelcome(false), []);
-  const [userName, setUserName] = useState(() => { try { return localStorage.getItem(AUTH_USER_KEY) || ''; } catch { return ''; } });
-  const [authed, setAuthed] = useState(() => {
-    const a = localStorage.getItem(AUTH_KEY), t = localStorage.getItem(AUTH_ACTIVITY_KEY);
-    if (a === 'true' && t && Date.now() - parseInt(t, 10) < SESSION_TIMEOUT_MS) return true;
-    localStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_ACTIVITY_KEY); return false;
+  // 'login' → sign-in form · 'loading' → real data download · 'ready' → dashboard
+  const [phase, setPhase] = useState(() => {
+    const t = +(localStorage.getItem(AUTH_ACTIVITY_KEY) || 0);
+    if (readSession() && Date.now() - t < SESSION_TIMEOUT_MS) return 'loading';
+    return 'login';
   });
+  const [userName, setUserName] = useState(() => { try { return localStorage.getItem(AUTH_USER_KEY) || ''; } catch { return ''; } });
+  const authed = phase !== 'login';
+  const endSession = useCallback(() => {
+    stopTracking();
+    signOut();
+    localStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_ACTIVITY_KEY); localStorage.removeItem(AUTH_USER_KEY);
+    clearViewState();
+    setUserName(''); setPhase('login');
+  }, []);
+  useEffect(() => {   // a stale session from an earlier visit is closed on Supabase too
+    if (phase === 'login' && readSession()) signOut();
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!authed) return;
     let last = 0;
@@ -4784,14 +5115,20 @@ export default function App() {
     mark();
     const ev = ['mousemove', 'mousedown', 'keydown', 'wheel', 'scroll', 'touchstart', 'click'];
     ev.forEach(e => window.addEventListener(e, mark, { passive: true }));
-    const iv = setInterval(() => { const t = localStorage.getItem(AUTH_ACTIVITY_KEY); if (t && Date.now() - parseInt(t, 10) >= SESSION_TIMEOUT_MS) { localStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_ACTIVITY_KEY); setAuthed(false); } }, 10000);
+    const iv = setInterval(() => { const t = localStorage.getItem(AUTH_ACTIVITY_KEY); if (t && Date.now() - parseInt(t, 10) >= SESSION_TIMEOUT_MS) endSession(); }, 10000);
     return () => { ev.forEach(e => window.removeEventListener(e, mark)); clearInterval(iv); };
-  }, [authed]);
-  const handleLogin = u => { setShowWelcome(true); setAuthed(true); localStorage.setItem(AUTH_KEY, 'true'); localStorage.setItem(AUTH_ACTIVITY_KEY, String(Date.now())); setUserName(u || ''); try { localStorage.setItem(AUTH_USER_KEY, u || ''); } catch { /* ignore */ } };
-  const handleLogout = () => { setAuthed(false); localStorage.removeItem(AUTH_KEY); localStorage.removeItem(AUTH_ACTIVITY_KEY); localStorage.removeItem(AUTH_USER_KEY); setUserName(''); };
+  }, [authed, endSession]);
+  useEffect(() => {   // keep the access token fresh while the dashboard is open
+    if (!authed) return;
+    const iv = setInterval(() => { validSession().then(s => { if (!s) endSession(); }); }, 5 * 60 * 1000);
+    return () => clearInterval(iv);
+  }, [authed, endSession]);
+  const handleLogin = u => { clearViewState(); localStorage.setItem(AUTH_ACTIVITY_KEY, String(Date.now())); setUserName(u || ''); try { localStorage.setItem(AUTH_USER_KEY, u || ''); } catch { /* ignore */ } setPhase('loading'); };
+  const finishLoading = useCallback(() => setPhase('ready'), []);
+  const handleLogout = endSession;
   const style = <style>{css + TYPO_CSS + EXTRA_CSS + MOBILE_CSS + HEADER_CSS + PANEL_CSS}</style>;
-  if (!authed) return <LangProvider>{style}<Login onLogin={handleLogin} /></LangProvider>;
-  if (showWelcome) return <LangProvider>{style}<DashboardWelcome userName={userName} onComplete={finishWelcome} /></LangProvider>;
+  if (phase === 'login') return <LangProvider>{style}<Login onLogin={handleLogin} /></LangProvider>;
+  if (phase === 'loading' || !hasDashData()) return <LangProvider>{style}<DashboardWelcome userName={userName} onComplete={finishLoading} onSignOut={endSession} /></LangProvider>;
   return (
     <LangProvider>
       {style}

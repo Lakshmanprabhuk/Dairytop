@@ -10,6 +10,9 @@ Optional files in static_data/ (all validated, all optional):
   product_lines.csv  line,product_id,action           curate a product line (include|exclude)
   targets.csv        verkoper,month,line,tonnes,pieces,revenue_eur   targets per verkoper
 
+--upload-supabase sends dash.json to the private Supabase bucket the dashboard reads
+(needs SUPABASE_URL and SUPABASE_SECRET_KEY; bucket/object via SUPABASE_BUCKET / SUPABASE_OBJECT).
+
 Every run validates its own output and stops before writing if a total does not tally.
 Requires openpyxl; Drive mode also requires google-auth and google-api-python-client.
 """
@@ -1033,6 +1036,27 @@ def download_latest_zip(directory):
             raise FileNotFoundError("No ZIP in the configured Drive folder")
 
 
+def upload_to_supabase(path):
+    """Upload dash.json to Supabase Storage (private bucket), replacing the current file."""
+    import urllib.request, urllib.error
+    url = (os.getenv("SUPABASE_URL") or "").rstrip("/")
+    key = os.getenv("SUPABASE_SECRET_KEY") or ""
+    bucket = os.getenv("SUPABASE_BUCKET") or "dmis"
+    name = os.getenv("SUPABASE_OBJECT") or "dash.json"
+    if not url or not key:
+        raise SystemExit("--upload-supabase needs SUPABASE_URL and SUPABASE_SECRET_KEY")
+    body = Path(path).read_bytes()
+    json.loads(body)  # never upload a broken file
+    req = urllib.request.Request(f"{url}/storage/v1/object/{bucket}/{name}", data=body, method="POST", headers={
+        "apikey": key, "Authorization": "Bearer " + key, "Content-Type": "application/json",
+        "Cache-Control": "no-cache", "x-upsert": "true"})
+    try:
+        with urllib.request.urlopen(req, timeout=120) as r:
+            print(f"Uploaded {name} to Supabase bucket {bucket} ({len(body):,} bytes, HTTP {r.status})")
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"Supabase upload failed: HTTP {e.code} {e.read()[:300]!r}")
+
+
 if __name__ == "__main__":
     try:
         from dotenv import load_dotenv
@@ -1049,7 +1073,11 @@ if __name__ == "__main__":
     ap.add_argument("--out", default=os.getenv("OUTPUT_PATH") or SCRIPT_DIR.parent / "src/utils/data.js")
     ap.add_argument("--dashboard-out", default=os.getenv("DASHBOARD_OUTPUT"),
                     help="Also write the compact dash.json for the Business Cockpit")
+    ap.add_argument("--upload-supabase", action="store_true", default=os.getenv("SUPABASE_UPLOAD") == "1",
+                    help="Upload the written dash.json to Supabase Storage")
     args = ap.parse_args()
+    if args.upload_supabase and not args.dashboard_out:
+        ap.error("--upload-supabase needs --dashboard-out")
     with tempfile.TemporaryDirectory() as directory:
         archive = args.zip or download_latest_zip(directory)
         dataset = build(archive, args.portal)
@@ -1063,3 +1091,5 @@ if __name__ == "__main__":
     write_atomic(args.out, write_module)
     if dashboard is not None:
         write_atomic(args.dashboard_out, lambda out: json.dump(dashboard,out,ensure_ascii=False,separators=(",",":"),allow_nan=False))
+    if args.upload_supabase:
+        upload_to_supabase(args.dashboard_out)

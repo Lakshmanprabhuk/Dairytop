@@ -1,3 +1,4 @@
+import { measure } from './utils/telemetry.js';
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
 import { TILES, questionBank, questionText, answer as localAnswer } from "./utils/chatQA.js";
@@ -860,8 +861,9 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
   const resetChat = useCallback(() => { setMessages([]); setTile(null); }, []);
 
   const setFeedback = useCallback((idx, type) => {
+    measure('chat_feedback', { name: type, question: messages[idx]?.qid || 'unknown' });
     setMessages(prev => prev.map((m, i) => i === idx ? { ...m, feedback: m.feedback === type ? null : type } : m));
-  }, []);
+  }, [messages]);
 
   const copyMessage = useCallback((idx, text) => {
     navigator.clipboard.writeText(text).catch(() => { /* ignore */ });
@@ -875,6 +877,7 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
   const openTile  = useCallback(id => { setTile(id); setMessages(prev => [...prev, { role: 'menu', tile: id, time: nowTime() }]); }, []);
   const showTiles = useCallback(() => setMessages(prev => (prev.length ? [...prev, { role: 'tiles', time: nowTime() }] : prev)), []);
   const ask = useCallback(qid => {
+    measure('chat_question', { question: qid });
     const tl = qid.split('.')[0]; setTile(tl);
     setMessages(prev => [...prev, { role: 'user', qid, time: nowTime() }, { role: 'bot', qid, time: nowTime() }]);
   }, []);
@@ -898,7 +901,7 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
   const tileGrid = (
     <div className="cb-tiles">
       {TILES.map(k => (
-        <button key={k.id} type="button" className={`cb-tile${tile === k.id ? ' active' : ''}`} onClick={() => openTile(k.id)}>
+        <button key={k.id} type="button" className={`cb-tile${tile === k.id ? ' active' : ''}`} data-track={k.en} onClick={() => openTile(k.id)}>
           <span className="cb-tile-ico"><Svg name={k.icon} size={17} /></span>
           <span className="cb-tile-txt"><strong>{k[lang] || k.en}</strong><small>{k.sub[lang] || k.sub.en}</small></span>
         </button>
@@ -1039,7 +1042,7 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
                         <div className="cb-msg-text cb-menu-title">{t.chooseQ(tileName(m.tile))}</div>
                         <div className="cb-qlist">
                           {qs.map((q, n) => (
-                            <button key={q.id} type="button" className="cb-q" onClick={() => ask(q.id)}>
+                            <button key={q.id} type="button" className="cb-q" data-track={q.q('en')} onClick={() => ask(q.id)}>
                               <span className="cb-q-n">{n + 1}</span><span>{q.q(lang)}</span>
                             </button>
                           ))}
@@ -1093,7 +1096,7 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
                       {fuChips.length > 0 && (
                         <div className="cb-followups">
                           {fuChips.map(qid => (
-                            <button key={qid} className="cb-fu-chip" onClick={() => ask(qid)}>
+                            <button key={qid} className="cb-fu-chip" data-track={questionText(liveData, qid, 'en')} onClick={() => ask(qid)}>
                               <Svg name="send" size={11} />
                               {questionText(liveData, qid, lang)}
                             </button>
@@ -1112,12 +1115,12 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
           {messages.length > 0 && (
             <div className="cb-composer-wrap">
               <div className="cb-topicbar">
-                <button type="button" className="cb-ctx-pill" onClick={showTiles}>
+                <button type="button" className="cb-ctx-pill" data-track="Topics" onClick={showTiles}>
                   <Svg name="grid" size={12} />
                   {t.topics}
                 </button>
                 {tile && (
-                  <button type="button" className="cb-ctx-pill cb-pill-main" title={`${t.moreAbout}: ${tileName(tile)}`} onClick={() => openTile(tile)}>
+                  <button type="button" className="cb-ctx-pill cb-pill-main" data-track={`More questions: ${TILES.find(k => k.id === tile)?.en || tile}`} title={`${t.moreAbout}: ${tileName(tile)}`} onClick={() => openTile(tile)}>
                     <Svg name="list" size={12} />
                     <span className="cb-pill-txt">{t.moreAbout}: {tileName(tile)}</span>
                   </button>

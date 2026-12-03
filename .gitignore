@@ -7,3 +7,6 @@ dist
 .vercel
 gdrive_credentials.json
 scripts/gdrive_credentials.json
+dash.json
+*.local
+src/dash.json

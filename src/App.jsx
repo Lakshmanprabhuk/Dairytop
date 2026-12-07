@@ -3106,14 +3106,18 @@ function timeSeries(f, L, grain) {
 
 /* Horizontal bar ranking (used by many pages) */
 function hbarOpt(rows, { color, colors, fmtV = fmtFull, cmp, labelW, sel, signed = false } = {}) {
-  const mob = isMobileViewport();
+  const mob = isMobileViewport(), quantityGutter = mob ? 114 : 174;
   return withDataZoom({
     tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: p => {
       const r = rows[p[0].dataIndex], gg = r.g !== undefined ? r.g : growth(r.v, r.c); return `<strong>${r.full || r.n}</strong><br/>${fmtV(r.v)}${r.c != null ? `<br/><span style="opacity:.75">Comparison: ${fmtV(r.c)} (${gg == null ? '—' : (gg >= 0 ? '+' : '') + gg.toFixed(1).replace('.', ',') + '%'} on comparable months)</span>` : ''}${r.extra ? '<br/>' + r.extra : ''}`;
     } },
-    grid: { left: '2%', right: '6%', bottom: '8%', top: '3%', containLabel: true },
-    xAxis: { type: 'value', min: signed ? ({ min }) => Math.min(0, min) : 0, ...(signed ? { max: ({ max }) => Math.max(0, max) } : {}), splitNumber: mob ? 4 : 5, axisLabel: { ...AX, formatter: v => fmtV === fmtFull ? fmt(v) : fmtV(v), hideOverlap: true }, splitLine: SPLIT },
-    yAxis: { type: 'category', data: rows.map(r => (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
+    // Fix the label gutter before laying out signed bars so the first rendered
+    // bars and the final axis share the same zero coordinate.
+    grid: signed
+      ? { left: quantityGutter, right: '6%', bottom: 28, top: '3%', outerBoundsMode: 'none' }
+      : { left: '2%', right: '6%', bottom: '8%', top: '3%', containLabel: true },
+    xAxis: { type: 'value', ...(signed ? { startValue: 0 } : { min: 0 }), splitNumber: mob ? 4 : 5, axisLabel: { ...AX, formatter: v => fmtV === fmtFull ? fmt(v) : fmtV(v), hideOverlap: true }, splitLine: SPLIT },
+    yAxis: { type: 'category', ...(signed ? { axisLine: { onZero: false } } : {}), data: rows.map(r => !signed && (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, ...(signed ? { width: quantityGutter - 18, overflow: 'truncate' } : {}), interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
     series: [
       { type: 'bar', data: rows.map((r, i) => ({ value: r.v, itemStyle: { color: (colors ? colors[i] : color || PALETTE[i % PALETTE.length]) + (sel && sel !== r.n ? '44' : ''), borderRadius: signed && r.v < 0 ? [3, 0, 0, 3] : [0, 3, 3, 0] } })), barMaxWidth: 18, z: 2 },
       ...(cmp ? [{ type: 'scatter', symbol: 'rect', symbolSize: [3, 14], data: rows.map((r, i) => signed && r.c == null ? ['-', i] : [r.c, i]), itemStyle: { color: '#1F3741' }, z: 3, tooltip: { show: false } }] : []),

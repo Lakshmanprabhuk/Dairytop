@@ -15,6 +15,7 @@ import { signIn, signOut, validSession, readSession, loadDashJson, rpc } from '.
 import { subscribeUsage } from './utils/realtimeUsage.js';
 import { startTracking, stopTracking, trackPage, trackFilterChange, setTrackLang, setLabelReaders, TRACKED_PAGES } from './utils/analytics.js';
 import ChatBot from './ChatBot.jsx';
+import { dashboardTypography, heavierWeight } from './utils/dashboardTypography.js';
 
 /* ══════════════════════════════════════════════════════════════════════
    format.js
@@ -464,7 +465,7 @@ export const hasDashData = () => X !== null;
 const SCALE_POINTS=[[6, 10], [7, 10.5], [8, 11], [9, 12], [10, 12.5], [11, 13], [12, 13.5], [13, 14], [14, 15], [15, 16], [16, 18], [20, 24], [28, 32], [40, 44]];
 function scaleFont(px){const P=SCALE_POINTS;if(px<=P[0][0])return P[0][1];for(let i=1;i<P.length;i++){const[x0,y0]=P[i-1],[x1,y1]=P[i];if(px<=x1)return Math.round((y0+(y1-y0)*(px-x0)/(x1-x0))*10)/10}return Math.round(px*11)/10}
 /* Returns a copy of an ECharts option with every fontSize moved onto the same scale and Inter as the chart font. */
-function scaleChartFonts(option){const seen=new WeakMap();const walk=v=>{if(Array.isArray(v)){if(seen.has(v))return seen.get(v);const a=[];seen.set(v,a);v.forEach(x=>a.push(walk(x)));return a}if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){if(seen.has(v))return seen.get(v);const o={};seen.set(v,o);for(const k in v){const x=v[k];o[k]=k==='fontSize'&&typeof x==='number'?scaleFont(x):walk(x)}return o}return v};const o=walk(option);if(o&&typeof o==='object'&&!Array.isArray(o)){o.textStyle={fontFamily:"Inter, system-ui, sans-serif",fontSize:12,...(o.textStyle||{})}}return o}
+function scaleChartFonts(option){const seen=new WeakMap();const walk=v=>{if(Array.isArray(v)){if(seen.has(v))return seen.get(v);const a=[];seen.set(v,a);v.forEach(x=>a.push(walk(x)));return a}if(v&&typeof v==='object'&&Object.getPrototypeOf(v)===Object.prototype){if(seen.has(v))return seen.get(v);const o={};seen.set(v,o);for(const k in v){const x=v[k];o[k]=k==='fontSize'&&typeof x==='number'?scaleFont(x) + 2:k==='fontWeight'?heavierWeight(x):walk(x)}return o}return v};const o=walk(option);if(o&&typeof o==='object'&&!Array.isArray(o)){o.textStyle={fontFamily:"Inter, system-ui, sans-serif",fontSize:14,fontWeight:450,...(o.textStyle||{})}}return o}
 const TYPO_CSS=`/* Uniform typography: Lakshman's pages on the DairyTop cockpit type scale (Inter text, JetBrains Mono figures).
    Generated from the sizes in App.jsx; sidebar, top bar and login keep their own sizes. */
 .page-area,.filter-bar{font-family:'Inter',system-ui,-apple-system,'Segoe UI',sans-serif}
@@ -647,8 +648,8 @@ const NL = {
   'Ton TY': 'Ton DJ', 'Rev TY': 'Omzet DJ', 'Ton LY': 'Ton VJ', 'Rev LY': 'Omzet VJ', 'Category Trends': 'Categorietrends', 'Weekly': 'Per week', 'Monthly': 'Per maand', 'Delivered, not billed': 'Geleverd, niet gefactureerd', 'Delivered, not invoiced': 'Geleverd, niet gefactureerd', 'Delivered': 'Geleverd', 'To deliver': 'Nog te leveren', 'Open value': 'Open waarde', 'no price': 'geen prijs',
   /* revenue / customers / products / categories / channels / markets */
   'Revenue Over Time': 'Omzet in de tijd', 'Cumulative Revenue YoY': 'Cumulatieve omzet j-o-j', 'Running total by calendar month': 'Lopend totaal per kalendermaand', 'Turnover (selected period)': 'Omzet (gekozen periode)', 'Best Month in period': 'Beste maand in periode', 'Best Week in period': 'Beste week in periode', 'Best Year in period': 'Beste jaar in periode',
-  'Avg / Month (LTM)': 'Gem. / maand (LTM)', 'Orders (invoices)': 'Orders (facturen)', 'Avg Order Value': 'Gem. orderwaarde', 'AOV': 'Gem. order', 'Revenue vs tonnage per month': 'Omzet t.o.v. tonnage per maand', 'Tonnage (t)': 'Tonnage (t)',
-  'Verkoper Leaderboard': 'Ranglijst verkopers', 'Leaderboard': 'Ranglijst', 'Omzet per Verkoper': 'Omzet per verkoper', 'Sales per Verkoper by Product Group': 'Verkoop per verkoper per productgroep', 'Top verkoper': 'Topverkoper', 'Exclude Johan': 'Johan uitsluiten', 'Revenue of every verkoper except “Webshop”.': 'Omzet van alle verkopers behalve “Webshop”.', 'Revenue of one verkoper (current customer assignment).': 'Omzet van één verkoper (huidige klanttoewijzing).',
+  'Avg / Month (LTM)': 'Gem. / maand (LTM)', 'Orders (invoices)': 'Orders (facturen)', 'Avg Order Value': 'Gem. orderwaarde', 'AOV': 'Gem. order', 'Revenue vs tonnage per month': 'Omzet t.o.v. tonnage per maand', 'Revenue (€)': 'Omzet (€)', 'Volume (t)': 'Volume (t)', 'Tonnage (t)': 'Tonnage (t)',
+  'Verkoper Leaderboard': 'Ranglijst verkopers', 'Leaderboard': 'Ranglijst', 'Omzet per Verkoper': 'Omzet per verkoper', 'Sales per Verkoper by Product Group': 'Verkoop per verkoper per productgroep', 'Top verkoper': 'Topverkoper', 'Exclude Johan': 'Johan uitsluiten', 'Johan excluded': 'Johan uitgesloten', 'Include Johan again': 'Johan opnieuw opnemen', 'Revenue of every verkoper except “Webshop”.': 'Omzet van alle verkopers behalve “Webshop”.', 'Revenue of one verkoper (current customer assignment).': 'Omzet van één verkoper (huidige klanttoewijzing).',
   'Customers by Revenue': 'Klanten op omzet', 'Active Customers': 'Actieve klanten', 'Avg Rev / Active Customer': 'Gem. omzet / actieve klant', 'Top Customer': 'Topklant', 'Revenue by customer': 'Omzet per klant', 'Every customer with revenue in the period.': 'Elke klant met omzet in de periode.', 'Had revenue in the comparison, now zero': 'Had omzet in de vergelijking, nu nul',
   'Top Products by Revenue': 'Topproducten op omzet', 'Product Share': 'Productaandeel', 'Product Mix by Group': 'Productmix per groep', 'Ranked by revenue · click a row for its breakdown': 'Gerangschikt op omzet · klik op een regel voor de uitsplitsing', 'Group / category / product': 'Groep / categorie / product', 'Group → Category → Product': 'Groep → Categorie → Product',
   'Categories by Revenue': 'Categorieën op omzet', 'Category Change vs Comparison': 'Verandering per categorie t.o.v. vergelijking', 'Top Category': 'Topcategorie', 'Top Group': 'Topgroep', 'Group Split': 'Groepsverdeling', 'Revenue of one Microfas category.': 'Omzet van één Microfas-categorie.', 'Click a slice to focus a group': 'Klik op een segment om een groep te tonen', 'Click a group to filter this page': 'Klik op een groep om deze pagina te filteren',
@@ -656,7 +657,7 @@ const NL = {
   'Channel Revenue Share': 'Omzetaandeel per kanaal', 'Direct vs Webshop': 'Direct t.o.v. webshop', 'Direct Avg Order': 'Gem. order direct', 'Webshop Avg Order': 'Gem. order webshop', 'Order Volume': 'Ordervolume',
   'Revenue by Market': 'Omzet per markt', 'Market × Product Group': 'Markt × productgroep', 'Top market': 'Topmarkt', 'Export share': 'Exportaandeel', 'Markets with revenue': 'Markten met omzet', 'Revenue outside the Netherlands': 'Omzet buiten Nederland', 'Revenue of one market.': 'Omzet van één markt.', 'Tick = comparison · click a market to filter this page': 'Streepje = vergelijking · klik op een markt om deze pagina te filteren', 'click a market to filter this page': 'klik op een markt om deze pagina te filteren',
   'Feed & Milk Powder': 'Voer & melkpoeder', 'Feed: Tonnes and Price': 'Voer: ton en prijs', 'Milk Powder: Tonnes per Month': 'Melkpoeder: ton per maand', 'Milk Powder: € per kg per Month': 'Melkpoeder: € per kg per maand', 'Milk powder tonnes': 'Melkpoeder ton', 'Products sold by weight': 'Producten verkocht op gewicht', 'Show feed price by product': 'Toon voerprijs per product',
-  'Milk powder sold by weight in the latest month; price = revenue ÷ kg.': 'Melkpoeder verkocht op gewicht in de laatste maand; prijs = omzet ÷ kg.', 'Axis starts near the lowest price so movements are visible': 'As begint bij de laagste prijs zodat bewegingen zichtbaar zijn', 'latest month': 'laatste maand',
+  'Milk powder sold by weight in the latest month; price = revenue ÷ kg.': 'Melkpoeder verkocht op gewicht in de laatste maand; prijs = omzet ÷ kg.', 'Weighted average selling price, excluding VAT': 'Gewogen gemiddelde verkoopprijs, exclusief btw', 'latest month': 'laatste maand',
   'Feed Rev': 'Omzet voer', 'Feed Ton': 'Ton voer', 'Feed € / kg': 'Voer € / kg', 'Milk powder Rev': 'Omzet melkpoeder', 'Milk powder Ton': 'Ton melkpoeder', 'Feed Revenue': 'Omzet voer', 'Feed Tonnage': 'Tonnage voer', 'Milk powder Revenue': 'Omzet melkpoeder', 'Milk powder Tonnage': 'Tonnage melkpoeder', 'Melkpoeder (Milk powder)': 'Melkpoeder',
   'Order days = distinct customer-days with the product (from Apr 2026)': 'Besteldagen = verschillende klantdagen met het product (vanaf apr 2026)', 'Revenue excl. VAT for the selected period and filters.': 'Omzet excl. btw voor de gekozen periode en filters.',
   /* sales per verkoper */
@@ -961,7 +962,13 @@ function EC({ option, onEvents, style, onAxisClick }) {
   return <ReactECharts option={scaled} style={{ height: '100%', width: '100%', ...style }} opts={{ renderer: 'svg' }} notMerge onEvents={events} onChartReady={ready} />;
 }
 
-function InlineTable({ headers, rows, height, searchable, initialQuery, onRowClick, footer, wrapCols }) {
+function InlineTable({ headers, rows, height, searchable, initialQuery, onRowClick, footer, wrapCols, fit = false }) {
+  /* Formatted measures are atomic: wrapping one can turn one figure into two. */
+  function tableNumber(value) {
+    return typeof value === 'number' || (typeof value === 'string' &&
+      /^[\s▲▼]*[+−–-]?\s*(?:€\s*)?\(?[+−-]?\d[\d.,\u00a0\u202f ]*(?:\s*(?:%|t|kg|pc|pcs|st|stuks|days?|dagen|m|h|€|\/kg|\/pc))?\)?\s*$/i.test(value));
+  }
+  const { lang } = useLang();
   const [sc, setSc] = useState(null);
   const [sd, setSd] = useState('asc');
   const [q, setQ] = useState(initialQuery || '');
@@ -978,24 +985,41 @@ function InlineTable({ headers, rows, height, searchable, initialQuery, onRowCli
     const c = !isNaN(an) && !isNaN(bn) ? an - bn : String(a).localeCompare(String(b));
     return sd === 'asc' ? c : -c;
   });
+  const scroller = useRef(null);
+  useEffect(() => {
+    const box = scroller.current;
+    if (!fit || !box) return;
+    const measureWidth = () => {
+      if (!box.clientWidth) return;
+      box.classList.remove('fit-stacked');
+      const table = box.firstElementChild;
+      box.classList.toggle('fit-stacked', table.scrollWidth > box.clientWidth + 1);
+    };
+    let active = true;
+    measureWidth();
+    const observer = new ResizeObserver(measureWidth);
+    observer.observe(box);
+    document.fonts?.ready.then(() => { if (active) measureWidth(); });
+    return () => { active = false; observer.disconnect(); };
+  }, [fit, rows, headers, s, lang, q]);
   return (
-    <div className="tbl-wrap" style={{ height, display: 'flex', flexDirection: 'column' }}>
+    <div className={`tbl-wrap${fit ? ' fit-table' : ''}`} style={{ height, display: 'flex', flexDirection: 'column' }}>
       {searchable && (
         <div className="tbl-search-wrap">
           <input type="text" placeholder="Search this table…" value={q} onChange={e => setQ(e.target.value)} aria-label="Search table" />
           {q.trim() && <span className="tbl-search-count">{sorted.length}/{rows.length}</span>}
         </div>
       )}
-      <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        <table className="itbl" style={s !== 1 ? { zoom: s } : undefined}>
-          <thead><tr>{headers.map((h, i) => <th key={i} onClick={() => sort(i)}>{h} <span style={{ opacity: .5, fontSize: 11 }}>{sc === i ? (sd === 'asc' ? '↑' : '↓') : '⇅'}</span></th>)}</tr></thead>
+      <div ref={scroller} className="inline-table-scroll" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
+        <table className="itbl" style={s !== 1 ? (fit ? { fontSize: `${13*s}px` } : { zoom: s }) : undefined}>
+          <thead><tr>{headers.map((h, i) => <th key={i} className={h === '#' ? 'rank-head' : undefined} onClick={() => sort(i)}>{fit && h === 'Avg Order Value' ? <abbr title={h}>Avg. order</abbr> : h} <span className="table-sort-mark" style={{ opacity: .5, fontSize: 11 }}>{sc === i ? (sd === 'asc' ? '↑' : '↓') : '⇅'}</span></th>)}</tr></thead>
           <tbody>{sorted.map(([row, oi], ri) => (
             <tr key={oi} onClick={onRowClick ? () => onRowClick(oi) : undefined} style={onRowClick ? { cursor: 'pointer' } : undefined}>{row.map((cell, ci) => {
-              if (ci === 0 && headers[0] === '#') return <td key={ci}><span className={`rank ${ri === 0 ? 'r1' : ri === 1 ? 'r2' : ri === 2 ? 'r3' : 'rn'}`}>{cell}</span></td>;
-              return <td key={ci} style={wrapCols?.includes(ci) ? { whiteSpace: 'normal', minWidth: 150, maxWidth: 300 } : undefined}>{cell}</td>;
+              if (ci === 0 && headers[0] === '#') return <td key={ci} className="table-number"><span className={`rank ${ri === 0 ? 'r1' : ri === 1 ? 'r2' : ri === 2 ? 'r3' : 'rn'}`}>{cell}</span></td>;
+              return <td key={ci} className={tableNumber(cell) ? 'table-number' : undefined} data-col={fit ? (lang === 'nl' ? trNL(headers[ci]) : headers[ci]) : undefined} style={!tableNumber(cell) && wrapCols?.includes(ci) ? { whiteSpace: 'normal', minWidth: 150, maxWidth: 300 } : undefined}>{cell}</td>;
             })}</tr>
           ))}</tbody>
-          {footer && <tfoot><tr className="tot">{footer.map((c, i) => <td key={i}>{c}</td>)}</tr></tfoot>}
+          {footer && <tfoot><tr className="tot">{footer.map((c, i) => <td key={i} className={tableNumber(c) ? 'table-number' : undefined}>{c}</td>)}</tr></tfoot>}
         </table>
       </div>
     </div>
@@ -1035,29 +1059,27 @@ function Panel({ title, subtitle, tag, controls, flex, height, style, className,
   );
   const toggle = hasToggle && (
     <div className="view-tog">
-      <button className={`vt-btn${view === 'chart' ? ' active' : ''}`} onClick={() => setView('chart')}>{ICON_CHART}Chart</button>
-      <button className={`vt-btn${view === 'table' ? ' active' : ''}`} onClick={() => setView('table')}>{ICON_TABLE}Table</button>
+      <button className={`vt-btn${view === 'chart' ? ' active' : ''}`} aria-label="Chart" title="Chart" aria-pressed={view === 'chart'} onClick={() => setView('chart')}>{ICON_CHART}<span>Chart</span></button>
+      <button className={`vt-btn${view === 'table' ? ' active' : ''}`} aria-label="Table" title="Table" aria-pressed={view === 'table'} onClick={() => setView('table')}>{ICON_TABLE}<span>Table</span></button>
     </div>
   );
   const body = view === 'chart' || !hasToggle ? children
-    : <InlineTable headers={tableHeaders} rows={tableRows} height="100%" searchable={searchableTable} initialQuery={tableInitialQuery} onRowClick={onRowClick} />;
+    : <InlineTable headers={tableHeaders} rows={tableRows} height="100%" searchable={searchableTable} initialQuery={tableInitialQuery} onRowClick={onRowClick} fit />;
 
   return (
     <>
       <div className={`chart-panel${className ? ' ' + className : ''}${cz > 1 ? ' cp-grown' : ''}`} style={{ ...base, ...grow, ...style, ...(fixedVars || {}) }}>
         <div className="cp-head">
-          <div style={{ flex: '1 1 180px', minWidth: 0 }}>
-            <div className="cp-title">{title}</div>
-            {subtitle && <div className="cp-sub">{subtitle}</div>}
-            {headerExtra && <div style={{ marginTop: 4 }}>{headerExtra}</div>}
-          </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 1, minWidth: 0, maxWidth: '100%', flexWrap: 'wrap', justifyContent: 'flex-end', marginLeft: 'auto' }}>
-            {controls}
-            {tag && <div className="cp-tag">{tag}</div>}
+          <div className="cp-title">{title}</div>
+          <div className="cp-actions">
             {toggle}
             {zoomBtns}
             <button className="cp-expand-btn" title="Enlarge" onClick={() => setFull(true)}>{ICON_EXPAND}</button>
           </div>
+          {subtitle && <div className="cp-sub">{subtitle}</div>}
+          {tag && <div className="cp-tag">{tag}</div>}
+          {headerExtra && <div className="cp-extra">{headerExtra}</div>}
+          {controls && <div className="cp-controls">{controls}</div>}
         </div>
         {insight && <div className="cp-insight"><span className="cp-insight-icon">💡</span><span>{insight}</span></div>}
         <div className="cp-body">
@@ -1092,7 +1114,7 @@ function Panel({ title, subtitle, tag, controls, flex, height, style, className,
 function KpiNote({ text = 'KPIs match your selected period and filters', extra }) {
   return (
     <div className="kpi-note" style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0, marginBottom: -2, flexWrap: 'wrap' }}>
-      <span className="cp-tag" style={{ background: 'rgba(64,188,243,0.08)', color: 'var(--accent2)', borderColor: 'rgba(64,188,243,0.25)' }}>Period-aware</span>
+      <span className="kpi-period-label">Period-aware</span>
       <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{text}</span>
       {extra && <span style={{ fontSize: 12, color: 'var(--muted2)' }}>· {extra}</span>}
     </div>
@@ -1135,12 +1157,12 @@ function ExportExcelButton({ filename, headers, rows }) {
 
 /* Pagination used by the long ranking charts */
 function Pager({ count, total, step, setCount, extra }) {
-  const b = (dis) => ({ padding: '3px 10px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--surface3)', color: 'var(--muted)', cursor: dis ? 'not-allowed' : 'pointer', fontSize: 13, fontFamily: 'inherit', opacity: dis ? .5 : 1 });
+  const b = (dis) => ({ padding: '3px 10px', border: '1px solid var(--border)', borderRadius: 4, background: 'var(--surface3)', color: 'var(--muted)', cursor: dis ? 'not-allowed' : 'pointer', fontSize: 15, fontWeight: 450, fontFamily: 'inherit', opacity: dis ? .5 : 1 });
   const all = count >= total;
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0, marginTop: 4, padding: '4px 0', flexWrap: 'wrap' }}>
       <button onClick={() => setCount(c => Math.max(c - step, step))} disabled={count <= step} style={b(count <= step)}>‹ Less</button>
-      <span style={{ fontSize: 12.5, color: 'var(--muted)', fontFamily: 'JetBrains Mono, monospace', minWidth: 80, textAlign: 'center' }}>{all ? `All ${total}` : `1-${count} / ${total}`}</span>
+      <span style={{ fontSize: 14.5, fontWeight: 450, color: 'var(--muted)', fontFamily: 'JetBrains Mono, monospace', minWidth: 80, textAlign: 'center' }}>{all ? `All ${total}` : `1-${count} / ${total}`}</span>
       <button onClick={() => setCount(c => Math.min(c + step, total))} disabled={all} style={b(all)}>More ›</button>
       <button onClick={() => setCount(all ? step : total)} style={{ ...b(false), borderColor: all ? 'var(--accent)' : 'var(--border)', color: all ? 'var(--accent2)' : 'var(--muted)' }}>{all ? 'Reset' : 'Show all'}</button>
       {extra}
@@ -1160,7 +1182,7 @@ function formatDisplayName(username) {
 }
 
 const css = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300..900&family=JetBrains+Mono:wght@400..800&display=swap');
 
 *,*::before,*::after{margin:0;padding:0;box-sizing:border-box;}
 :root{
@@ -2576,10 +2598,6 @@ const MOBILE_CSS = `
 .chart-panel .cp-body{flex:none !important;height:400px !important;min-height:400px !important;max-height:none !important;}
 .chart-panel.hug .cp-body,.page-area.fin-scroll .chart-panel.hug .cp-body{height:auto !important;min-height:0 !important;}
 .chart-panel.ledger-fixed .cp-body{height:560px !important;min-height:560px !important;}
-.chart-panel .cp-head{flex-direction:column !important;align-items:stretch !important;gap:8px !important;}
-.chart-panel .cp-head>div:first-child{flex:none !important;}
-.chart-panel .cp-head>div:last-child{justify-content:flex-start !important;margin-left:0 !important;flex-wrap:wrap !important;gap:6px !important;}
-.chart-panel .cp-head>div:last-child div{flex-wrap:wrap;max-width:100%;}
 .chart-panel .cp-title{font-size:13.5px !important;}
 .chart-panel .cp-sub{font-size:11.5px !important;line-height:1.4;}
 .cp-insight{font-size:11.5px !important;}
@@ -3104,15 +3122,18 @@ function timeSeries(f, L, grain) {
 }
 
 /* Horizontal bar ranking (used by many pages) */
-function hbarOpt(rows, { color, colors, fmtV = fmtFull, cmp, labelW, sel } = {}) {
+function hbarOpt(rows, { color, colors, fmtV = fmtFull, cmp, labelW, sel, fitLabels = false, axisRoom = false } = {}) {
   const mob = isMobileViewport();
+  const fitGutter = mob ? 108 : 150;
   return withDataZoom({
     tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: p => {
       const r = rows[p[0].dataIndex], gg = r.g !== undefined ? r.g : growth(r.v, r.c); return `<strong>${r.full || r.n}</strong><br/>${fmtV(r.v)}${r.c != null ? `<br/><span style="opacity:.75">Comparison: ${fmtV(r.c)} (${gg == null ? '—' : (gg >= 0 ? '+' : '') + gg.toFixed(1).replace('.', ',') + '%'} on comparable months)</span>` : ''}${r.extra ? '<br/>' + r.extra : ''}`;
     } },
-    grid: { left: '2%', right: '6%', bottom: '8%', top: '3%', containLabel: true },
+    grid: axisRoom ? { left: mob ? 108 : 132, right: '7%', bottom: 48, top: 14, outerBoundsMode: 'none' }
+      : fitLabels ? { left: fitGutter, right: '7%', bottom: 32, top: 8, outerBoundsMode: 'none' }
+      : { left: '2%', right: '6%', bottom: '8%', top: '3%', containLabel: true },
     xAxis: { type: 'value', min: 0, splitNumber: mob ? 4 : 5, axisLabel: { ...AX, formatter: v => fmtV === fmtFull ? fmt(v) : fmtV(v), hideOverlap: true }, splitLine: SPLIT },
-    yAxis: { type: 'category', data: rows.map(r => (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
+    yAxis: { type: 'category', data: rows.map(r => !fitLabels && (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, ...(fitLabels ? { width: fitGutter - 18, overflow: 'truncate' } : {}), interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
     series: [
       { type: 'bar', data: rows.map((r, i) => ({ value: r.v, itemStyle: { color: (colors ? colors[i] : color || PALETTE[i % PALETTE.length]) + (sel && sel !== r.n ? '44' : ''), borderRadius: [0, 3, 3, 0] } })), barMaxWidth: 18, z: 2 },
       ...(cmp ? [{ type: 'scatter', symbol: 'rect', symbolSize: [3, 14], data: rows.map((r, i) => [r.c, i]), itemStyle: { color: '#1F3741' }, z: 3, tooltip: { show: false } }] : []),
@@ -3621,23 +3642,66 @@ function SalesReps({ f, highlightQuery }) {
     const a = aggregate(ix, i => X.facts.m[i] + '|' + X.facts.G[i]);
     return P.cur.map(c => ({ month: X.mLabel[c.m], mp: a.get(c.m + '|0') || { rev: 0, kg: 0 }, fd: a.get(c.m + '|1') || { rev: 0, kg: 0 } }));
   }, [f, P, vmSalesman]);
-  const vmOpt = withDataZoom({
-    tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: p => `<strong>${p[0].name}</strong><br/>` + p.map(s => `${s.marker} ${s.seriesName}: ${s.seriesName.includes('Tonnage') ? fmtNum(s.value) + ' t' : fmtFull(s.value)}`).join('<br/>') },
-    legend: { bottom: 0, textStyle: { color: '#5F7078', fontSize: 9 }, type: 'scroll', itemWidth: 10, itemHeight: 10 },
-    grid: { left: '2%', right: '6%', bottom: '22%', top: 24, containLabel: true },
-    xAxis: { type: 'category', data: vm.map(r => r.month), axisLabel: { color: '#5F7078', fontSize: 8, rotate: 30, hideOverlap: true } },
-    yAxis: [
-      { type: 'value', name: 'Revenue', nameGap: 7, nameTextStyle: { color: '#5F7078', fontSize: 9 }, axisLabel: { ...AX, formatter: v => fmt(v) }, splitLine: SPLIT },
-      { type: 'value', name: 'Tonnage (t)', nameGap: 7, nameTextStyle: { color: '#5F7078', fontSize: 9 }, axisLabel: { ...AX, formatter: v => fmtNum(v) }, splitLine: { show: false } },
-    ],
-    series: [
-      { name: 'Milk powder Revenue', type: 'bar', barGap: '10%', data: vm.map(r => Math.round(r.mp.rev)), itemStyle: { color: '#40BCF3', borderRadius: [2, 2, 0, 0] }, barMaxWidth: 18 },
-      { name: 'Feed Revenue', type: 'bar', data: vm.map(r => Math.round(r.fd.rev)), itemStyle: { color: '#2E9B62', borderRadius: [2, 2, 0, 0] }, barMaxWidth: 18 },
-      { name: 'Milk powder Tonnage', type: 'line', yAxisIndex: 1, data: vm.map(r => +(r.mp.kg / 1000).toFixed(2)), itemStyle: { color: '#1F3741' }, lineStyle: { width: 2 }, symbol: 'circle', symbolSize: 5 },
-      { name: 'Feed Tonnage', type: 'line', yAxisIndex: 1, data: vm.map(r => +(r.fd.kg / 1000).toFixed(2)), itemStyle: { color: '#666' }, lineStyle: { width: 2, type: 'dashed' }, symbol: 'diamond', symbolSize: 5 },
-    ],
+  const vmRevenueStep = 600_000;
+  const vmRevenue = vm.flatMap(r => [r.mp.rev, r.fd.rev]);
+  const vmRevenueMin = Math.floor(Math.min(0, ...vmRevenue) / vmRevenueStep) * vmRevenueStep;
+  const vmRevenueMax = Math.max(vmRevenueStep, Math.ceil(Math.max(0, ...vmRevenue) / vmRevenueStep) * vmRevenueStep);
+  const vmEuro = n => (n < 0 ? '-€' : '€') + Math.abs(n).toLocaleString(EU, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const vmTonnes = kg => (kg / 1_000).toLocaleString(EU, { maximumFractionDigits: 3 }) + ' t';
+  const vmWeight = kg => kg !== 0 && Math.abs(kg) < 1_000 ? kg.toLocaleString(EU) + ' kg' : vmTonnes(kg);
+  const vmProducts = [
+    { name: 'Milk powder', key: 'mp', color: '#1754A5', symbol: 'circle' },
+    { name: 'Feed', key: 'fd', color: '#B75A12', symbol: 'diamond' },
+  ];
+  const revenueTitle = tr('Revenue (€)'), volumeTitle = tr('Volume (t)');
+  const vmMonths = vm.map(r => r.month);
+  const vmAxis = index => ({
+    type: 'category', gridIndex: index, data: vmMonths, boundaryGap: true,
+    axisTick: { show: index === 1, alignWithLabel: true },
+    axisLine: { onZero: false },
+    axisLabel: { color: '#5F7078', fontSize: 9, hideOverlap: true, show: index === 1, rotate: vmMonths.length > 8 ? 30 : 0 },
   });
-  const vmTbl = { headers: ['Month', 'Milk powder Rev', 'Milk powder Ton', 'Feed Rev', 'Feed Ton'], rows: vm.map(r => [r.month, fmtFull(r.mp.rev), fmtNum(r.mp.kg / 1000) + ' t', fmtFull(r.fd.rev), fmtNum(r.fd.kg / 1000) + ' t']) };
+  const vmOpt = {
+    tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', confine: true, axisPointer: { type: 'line' }, formatter: params => {
+      const row = vm[params[0]?.dataIndex];
+      if (!row) return '';
+      return `<strong>${tr(row.month)}</strong><br/>` + vmProducts.map(({ name, key, color }) =>
+        `<span style="display:inline-block;width:9px;height:9px;border-radius:2px;background:${color};margin-right:6px"></span>${tr(name)}: <strong>${vmEuro(row[key].rev)}</strong> · ${vmWeight(row[key].kg)}`).join('<br/>');
+    } },
+    axisPointer: { link: [{ xAxisIndex: [0, 1] }] },
+    title: [
+      { text: revenueTitle, left: 6, top: 35, padding: 0, textStyle: { color: '#1F3741', fontSize: 11, fontWeight: 700 } },
+      { text: volumeTitle, left: 6, top: '47%', padding: 0, textStyle: { color: '#1F3741', fontSize: 11, fontWeight: 700 } },
+    ],
+    legend: { data: vmProducts.map(p => ({ name: p.name, icon: 'roundRect' })), left: 'center', top: 6, padding: [3, 9],
+      textStyle: { color: '#1F3741', fontSize: 12, fontWeight: 700 }, itemGap: 16, itemWidth: 20, itemHeight: 12,
+      backgroundColor: '#F2F6F9', borderRadius: 6 },
+    grid: [
+      { top: 68, bottom: '55%', left: 74, right: 16 },
+      { top: '54%', bottom: 49, left: 74, right: 16 },
+    ],
+    xAxis: [vmAxis(0), vmAxis(1)],
+    yAxis: [
+      { type: 'value', gridIndex: 0, min: vmRevenueMin, max: vmRevenueMax, interval: vmRevenueStep,
+        axisLabel: { ...AX, formatter: fmt }, splitLine: SPLIT },
+      { type: 'value', gridIndex: 1, min: ({ min }) => Math.min(0, min), max: ({ max }) => max > 0 ? undefined : 1,
+        axisLabel: { ...AX, formatter: v => v.toLocaleString(EU, { maximumFractionDigits: 4 }) }, splitLine: SPLIT },
+    ],
+    dataZoom: [{ type: 'inside', xAxisIndex: [0, 1], minSpan: 5, maxSpan: 100,
+      zoomOnMouseWheel: 'ctrl', moveOnMouseWheel: false, moveOnMouseMove: true, preventDefaultMouseMove: false }],
+    series: [
+      ...vmProducts.map(({ name, key, color }) => ({
+        name, type: 'bar', xAxisIndex: 0, yAxisIndex: 0, barGap: '15%', barMaxWidth: 24,
+        data: vm.map(r => r[key].rev), itemStyle: { color },
+      })),
+      ...vmProducts.map(({ name, key, color, symbol }) => ({
+        name, type: 'line', xAxisIndex: 1, yAxisIndex: 1, symbol, symbolSize: 6, showAllSymbol: true,
+        data: vm.map(r => r[key].kg / 1_000), itemStyle: { color }, lineStyle: { color, width: 2, type: key === 'fd' ? 'dashed' : 'solid' },
+      })),
+    ],
+  };
+  const vmTbl = { headers: ['Month', 'Milk powder Rev', 'Milk powder Ton', 'Feed Rev', 'Feed Ton'],
+    rows: vm.map(r => [r.month, vmEuro(r.mp.rev), vmTonnes(r.mp.kg), vmEuro(r.fd.rev), vmTonnes(r.fd.kg)]) };
   const vmSalesmen = reps.map(r => r.n);
 
   const repProof = n => proof({ title: `${n} · revenue`, def: 'Revenue of one verkoper (current customer assignment).', f: { ...f, reps: [n] }, dims: ['customer', 'group', 'product', 'month', 'market'] });
@@ -3646,12 +3710,19 @@ function SalesReps({ f, highlightQuery }) {
 
   return (
     <div className="page-area" key="reps">
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 0, flexWrap: 'wrap' }}>
+      <div className="sales-rep-kpi-toolbar">
         <KpiNote extra={ordersCoverage(P.cur)} />
-        <button className={`cmp-toggle${excludeJohan ? ' active' : ''}`} onClick={() => setExcludeJohan(v => !v)}>{excludeJohan ? '✓ Johan excluded' : 'Exclude Johan'}</button>
-        {excludeJohan && <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>Johan's rows hidden from all charts and table</span>}
+        <button type="button" className="cmp-toggle sales-rep-exclude" aria-pressed={excludeJohan} title={excludeJohan ? 'Include Johan again' : undefined}
+          onClick={() => setExcludeJohan(v => !v)}>
+          <span className="sales-rep-exclude-icon" aria-hidden="true">
+            <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
+              {excludeJohan ? <path d="m4.5 10 3.5 3.6L15.5 6" /> : <><circle cx="10" cy="10" r="6.4" /><path d="m5.5 5.5 9 9" /></>}
+            </svg>
+          </span>
+          <span className="sales-rep-exclude-label">{excludeJohan ? 'Johan excluded' : 'Exclude Johan'}</span>
+        </button>
       </div>
-      <div className="kpi-strip">
+      <div className="kpi-strip sales-rep-kpis">
         {['blue', 'teal', 'navy'].map((c, i) => (
           <Kpi key={i} color={c} label={`#${i + 1} — ${top3[i]?.n?.split(' ')[0] || '—'}`} value={fmtFull(top3[i]?.rev || 0)}
             sub={<>{K.cmp && top3[i] ? <Trend g={top3[i].g} /> : null}<span>{top3[i]?.orders != null ? fmtN(top3[i].orders) + ' orders' : `${fmtN(top3[i]?.buyers || 0)} buyers`}</span></>}
@@ -3659,22 +3730,22 @@ function SalesReps({ f, highlightQuery }) {
         ))}
         <Kpi color="amber" label="Top 3 Share" value={`${top3Share.toFixed(0)}%`} sub="of shown revenue" />
       </div>
-      <div className="charts-row">
+      <div className="charts-row verkoper-chart-grid">
         <div className="charts-col" style={{ flex: 1 }}>
           <Panel title="Omzet per Verkoper" subtitle={`${P.label}${K.cmp ? ' · tick = ' + P.cmpLabel : ''} · click a bar to focus`} flex={1}
-            controls={<ExportExcelButton filename="omzet_per_verkoper.xlsx" headers={tbl.headers} rows={tbl.rows} />} tableHeaders={tbl.headers} tableRows={tbl.rows} insight={insight}>
+            tableHeaders={tbl.headers} tableRows={tbl.rows} insight={insight}>
             <EC option={barOpt} onEvents={{ click: onBar }} />
           </Panel>
           <Panel title="Verkoper Leaderboard" subtitle={selRep ? 'Filtered · click the chart to change' : 'Ranked by revenue · click a row for its breakdown'} flex={1}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               {selRep && (<div className="drill-chip">Showing: {selRep}<button onClick={() => setSelRep(null)} title="Clear selection">✕</button></div>)}
-              <div style={{ flex: 1, minHeight: 0 }}><InlineTable headers={tbl.headers} rows={leaderRows} height="100%" searchable initialQuery={highlightQuery} onRowClick={i => repProof(leaderRows[i][1])} /></div>
+              <div style={{ flex: 1, minHeight: 0 }}><InlineTable fit headers={tbl.headers} rows={leaderRows} height="100%" searchable initialQuery={highlightQuery} onRowClick={i => repProof(leaderRows[i][1])} /></div>
             </div>
           </Panel>
         </div>
         <div className="charts-col" style={{ flex: 1 }}>
-          <Panel title="Sales per Verkoper by Product Group" subtitle={`Stacked by group · ${P.label}`} flex={1} controls={<ExportExcelButton filename="sales_per_verkoper_by_group.xlsx" headers={smTbl.headers} rows={smTbl.rows} />} tableHeaders={smTbl.headers} tableRows={smTbl.rows}><EC option={smOpt} /></Panel>
-          <Panel title="Feed & Milk Powder" subtitle={vmSalesman === 'All' ? 'Revenue vs tonnage per month' : `Revenue vs tonnage — ${vmSalesman}`} flex={1}
+          <Panel title="Sales per Verkoper by Product Group" subtitle={`Stacked by group · ${P.label}`} flex={1} tableHeaders={smTbl.headers} tableRows={smTbl.rows}><EC option={smOpt} /></Panel>
+          <Panel title="Feed & Milk Powder" subtitle={vmSalesman === 'All' ? 'Revenue vs tonnage per month' : `Revenue vs tonnage — ${vmSalesman}`} className="feed-milk-panel" height={610}
             controls={<select className="panel-select" value={vmSalesman} onChange={e => setVmSalesman(e.target.value)}><option value="All">All verkopers</option>{vmSalesmen.map(n => <option key={n} value={n}>{n}</option>)}</select>}
             tableHeaders={vmTbl.headers} tableRows={vmTbl.rows}><EC option={vmOpt} /></Panel>
         </div>
@@ -3707,7 +3778,7 @@ function Customers({ f, highlightQuery }) {
   const top15Rev = custs.slice(0, 15).reduce((s, c) => s + c.rev, 0);
   const [count, setCount] = useState(15);
   const items = custs.slice(0, highlightQuery ? custs.length : count);
-  const barOpt = hbarOpt(items.map(d => ({ n: d.n, v: d.rev, c: d.c2, g: d.g, extra: `${d.rep} · ${d.mkt}` })), { cmp: !!K.cmp, labelW: 20 });
+  const barOpt = hbarOpt(items.map(d => ({ n: d.n, v: d.rev, c: d.c2, g: d.g, extra: `${d.rep} · ${d.mkt}` })), { cmp: !!K.cmp, fitLabels: true });
   const aov = d => d.orders ? fmtFull(Math.round(d.revO / d.orders)) : '—';
   const head = ['#', 'Customer', 'Market', 'Verkoper', 'Revenue', ...(K.cmp ? ['Comparison', 'Change'] : []), 'Orders', 'Avg Order Value'];
   const row = (d, i) => [i + 1, d.n, d.mkt, d.rep, fmtFull(d.rev), ...(K.cmp ? [fmtFull(d.c2), pctTxt(d.g)] : []), fmtN(d.orders), aov(d)];
@@ -3731,7 +3802,7 @@ function Customers({ f, highlightQuery }) {
       <div className="charts-row">
         <div className="charts-col" style={{ flex: 2 }}>
           <Panel title="Customers by Revenue" subtitle={`${P.label}${K.cmp ? ' · tick = comparison' : ''} · click a bar for the customer card`} flex={1}
-            controls={<ExportExcelButton filename="customers_by_revenue.xlsx" headers={head} rows={fullRows} />} tableHeaders={head} tableRows={tblRows} insight={insight} onRowClick={i => card(items[i].c)}>
+            height={650} className="customer-roomy customer-revenue-panel" tableHeaders={head} tableRows={tblRows} insight={insight} onRowClick={i => card(items[i].c)}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ flex: 1, minHeight: 0 }}><EC option={barOpt} onEvents={{ click: p => items[p.dataIndex] && card(items[p.dataIndex].c) }} /></div>
               <Pager count={count} total={custs.length} step={15} setCount={setCount} />
@@ -3739,8 +3810,8 @@ function Customers({ f, highlightQuery }) {
           </Panel>
         </div>
         <div className="charts-col" style={{ flex: 1.2 }}>
-          <Panel title="Leaderboard" subtitle="Top 15 customers · click a row for the customer card" flex={1}>
-            <InlineTable headers={head} rows={highlightQuery ? fullRows : fullRows.slice(0, 15)} height="100%" searchable initialQuery={highlightQuery} onRowClick={i => card(custs[i].c)} />
+          <Panel title="Leaderboard" subtitle="Top 15 customers · click a row for the customer card" height={650} className="customer-roomy">
+            <InlineTable fit headers={head} rows={highlightQuery ? fullRows : fullRows.slice(0, 15)} height="100%" searchable initialQuery={highlightQuery} onRowClick={i => card(custs[i].c)} />
           </Panel>
         </div>
       </div>
@@ -3776,6 +3847,7 @@ function Products({ f, highlightQuery }) {
   const card = d => proof({ title: d.n, def: `${d.cat} · ${d.grp} · ${qtyTxt(d)} sold in the period`, f, extra: i => X.facts.p[i] === d.p, dims: ['customer', 'verkoper', 'month', 'market'], col: d.byKg ? 'r' : 'r' });
   const donut = donutOpt(dItems.map(d => ({ n: d.n.length > 16 ? d.n.slice(0, 16) + '…' : d.n, full: d.n, v: d.rev })), { sel: sel ? (sel.length > 16 ? sel.slice(0, 16) + '…' : sel) : null });
 
+  const rankingHeight = Math.max(660, Math.min(items.length, 30) * 27 + 180);
   return (
     <div className="page-area" key="products">
       <KpiNote extra="Order days = distinct customer-days with the product (from Apr 2026)" />
@@ -3787,9 +3859,9 @@ function Products({ f, highlightQuery }) {
         ))}
         <Kpi color="green" label="Products Sold" value={fmtN(prods.length)} sub={`Active lines in ${P.label}`} onClick={() => proof({ title: 'Revenue by product', def: 'Every product with revenue in the period.', f, dims: ['product', 'category', 'group'] })} />
       </div>
-      <div className="charts-row">
+      <div className="charts-row product-ranking-row">
         <div className="charts-col" style={{ flex: 2 }}>
-          <Panel title="Top Products by Revenue" subtitle={`${P.label}${K.cmp ? ' · tick = comparison' : ''} · click a bar to isolate, table row for detail`} flex={1} tableHeaders={head} tableRows={items.map(row)} defaultView={highlightQuery ? 'table' : 'chart'} searchableTable tableInitialQuery={highlightQuery} insight={insight} onRowClick={i => card(items[i])}>
+          <Panel title="Top Products by Revenue" subtitle={`${P.label}${K.cmp ? ' · tick = comparison' : ''} · click a bar to isolate, table row for detail`} height={rankingHeight} className="product-roomy" tableHeaders={head} tableRows={items.map(row)} defaultView={highlightQuery ? 'table' : 'chart'} searchableTable tableInitialQuery={highlightQuery} insight={insight} onRowClick={i => card(items[i])}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ flex: 1, minHeight: 0 }}><EC option={barOpt} onEvents={{ click: p => { const d = items[p.dataIndex]; if (d) setSel(sel === d.n ? null : d.n); } }} /></div>
               <Pager count={count} total={prods.length} step={15} setCount={setCount} />
@@ -3797,7 +3869,7 @@ function Products({ f, highlightQuery }) {
           </Panel>
         </div>
         <div className="charts-col" style={{ flex: 1 }}>
-          <Panel title="Product Share" subtitle="Click to isolate" flex={1} tableHeaders={['Product', 'Revenue', 'Share']} tableRows={prods.map(d => [d.n, fmtFull(d.rev), share(d)])}>
+          <Panel title="Product Share" subtitle="Click to isolate" height={rankingHeight} className="product-roomy" tableHeaders={['Product', 'Revenue', 'Share']} tableRows={prods.map(d => [d.n, fmtFull(d.rev), share(d)])}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ flex: 1, minHeight: 0 }}><EC option={donut} onEvents={{ click: p => { const d = dItems[p.dataIndex]; if (d) setSel(sel === d.n ? null : d.n); } }} /></div>
               <Pager count={dCount} total={prods.length} step={10} setCount={setDCount} />
@@ -3941,20 +4013,34 @@ const pcs = q => fmtN(q) + ' pcs';
 const sd = t => { const d = new Date(t * 864e5); return d.getUTCDate() + ' ' + MN[d.getUTCMonth()]; };
 function WeekTable({ T, qf, onCell, onRep }) {
   const L = T.weeks.length - 1, fq = v => v ? qf(v) : '—';
+  const weekBox = useRef(null);
+  const [blockSize, setBlockSize] = useState(4);
+  useEffect(() => {
+    const box = weekBox.current;
+    if (!box) return;
+    const fit = () => setBlockSize(box.clientWidth < 365 ? 1 : box.clientWidth < 540 ? 2 : 4);
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(box);
+    return () => observer.disconnect();
+  }, [T.reps.length > 0]);
+
   const chg = (a, b) => b > 0 ? <span className={a >= b ? 'up' : 'down'}>{pctTxt(growth(a, b))}</span> : '—';
   if (!T.reps.length) return <div className="watch-empty">No sales of the selected products in these weeks.</div>;
-  const hl = j => j === L ? { background: 'rgba(64,188,243,0.09)' } : undefined;
+  const hl = j => j === L ? 'wk-current' : undefined;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', gap: 6 }}>
       <div className={`wk-chk ${T.ok ? 'up' : 'down'}`}>{T.ok ? <><b>✓ Weeks and verkopers add up</b> to {qf(T.gt)} over {T.weeks.length} weeks ({sd(T.meta[0].a)} – {dLab(isoOfT(T.meta[L].e))}).</> : <b>✗ Weekly totals do not add up.</b>}</div>
-      <div className="tbl-wrap" style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        <table className="itbl wk-tbl">
-          <thead><tr><th>Verkoper</th>{T.meta.map((m, j) => <th key={m.w} style={hl(j)}><span className="wk-h1">{m.w.split(' ')[0]}{j === L ? ' · this week' : j === L - 1 ? ' · last week' : ''}</span><span className="wk-h2">{sd(m.a)}–{sd(m.e)}{m.full ? '' : ` (${m.n} day${m.n > 1 ? 's' : ''} so far)`}</span></th>)}<th>Total</th>{L >= 2 && <th title="Last full week vs the week before">Last week vs week before</th>}</tr></thead>
-          <tbody>
-            {T.reps.map(v => <tr key={v}><td style={{ whiteSpace: 'nowrap', cursor: 'pointer' }} className="wk-rep" title="Show this verkoper week by week" onClick={() => onRep(v)}>{X.verkopers[v]}</td>{T.weeks.map((w, j) => <td key={w} style={{ cursor: 'pointer', ...(hl(j) || {}) }} onClick={() => onCell(j, v)}>{fq(T.cell.get(v + '|' + j) || 0)}</td>)}<td><b>{qf(T.rt.get(v))}</b></td>{L >= 2 && <td>{chg(T.cell.get(v + '|' + (L - 1)) || 0, T.cell.get(v + '|' + (L - 2)) || 0)}</td>}</tr>)}
-          </tbody>
-          <tfoot><tr className="tot"><td>Total</td>{T.weeks.map((w, j) => <td key={w} style={{ cursor: 'pointer' }} onClick={() => onCell(j, null)}>{fq(T.ct[j])}</td>)}<td>{qf(T.gt)}</td>{L >= 2 && <td>{chg(T.ct[L - 1], T.ct[L - 2])}</td>}</tr></tfoot>
-        </table>
+      <div className="week-blocks" ref={weekBox}>
+        {Array.from({ length: Math.ceil(T.meta.length / blockSize) }, (_, block) => {
+          const start = block * blockSize, weeks = T.meta.slice(start, start + blockSize), last = start + weeks.length === T.meta.length;
+          return <table className="itbl wk-tbl" key={weeks[0].w}>
+            <caption>{sd(weeks[0].a)} – {dLab(isoOfT(weeks.at(-1).e))}</caption>
+            <thead><tr><th>Verkoper</th>{weeks.map((m, i) => <th key={m.w} className={hl(start + i)} scope="col"><span className="wk-h1">{m.w.split(' ')[0]}</span><span className="wk-h2">{sd(m.a)}–{sd(m.e)}{m.full ? '' : ' · so far'}</span></th>)}{last && <><th>Period total</th>{L >= 2 && <th title="Last full week vs the week before">Weekly Δ</th>}</>}</tr></thead>
+            <tbody>{T.reps.map(v => <tr key={v}><td><button className="wk-link wk-rep" onClick={() => onRep(v)}>{X.verkopers[v]}</button></td>{weeks.map((m, i) => <td key={m.w} className={`table-number ${hl(start + i) || ''}`}><button className="wk-link" onClick={() => onCell(start + i, v)}>{fq(T.cell.get(v + '|' + (start + i)) || 0)}</button></td>)}{last && <><td className="table-number"><b>{qf(T.rt.get(v))}</b></td>{L >= 2 && <td className="table-number">{chg(T.cell.get(v + '|' + (L - 1)) || 0, T.cell.get(v + '|' + (L - 2)) || 0)}</td>}</>}</tr>)}</tbody>
+            <tfoot><tr className="tot"><td>Total</td>{weeks.map((m, i) => <td key={m.w} className={`table-number ${hl(start + i) || ''}`}><button className="wk-link" onClick={() => onCell(start + i, null)}>{fq(T.ct[start + i])}</button></td>)}{last && <><td className="table-number">{qf(T.gt)}</td>{L >= 2 && <td className="table-number">{chg(T.ct[L - 1], T.ct[L - 2])}</td>}</>}</tr></tfoot>
+          </table>;
+        })}
       </div>
     </div>
   );
@@ -4097,8 +4183,6 @@ function Volumes({ f, setF }) {
   const wkRepProof = v => { const T = wkTbl, ws = new Set(T.weeks), m0 = T.meta[0], m1 = T.meta[T.meta.length - 1];
     const mi = X.months.indexOf(isoOfT(m0.a).slice(0, 7)), mj = X.months.indexOf(isoOfT(m1.e).slice(0, 7));
     proof({ title: `${X.verkopers[v]} · ${line[1]} · ${T.weeks.length} weeks`, def: `Quantities of ${line[1].toLowerCase()} sold per week, ${sd(m0.a)} – ${sd(m1.e)}, net of returns.`, f: { ...f, from: mi, to: mj, cmp: 'none', reps: [X.verkopers[v]] }, extra: i => (!extra || extra(i)) && ws.has(X.facts.W[i]), dims: ['week', 'customer', 'product', 'market'], col: unit }); };
-  const copyWk = () => { const T = wkTbl, dv = unit === 'k' ? 1000 : 1; const rows = [['Verkoper', ...T.meta.map(m => `${m.w} ${isoOfT(m.a)}${m.full ? '' : ' (so far)'}`), 'Total'], ...T.reps.map(v => [X.verkopers[v], ...T.weeks.map((_, j) => (T.cell.get(v + '|' + j) || 0) / dv), T.rt.get(v) / dv]), ['Total', ...T.ct.map(x => x / dv), T.gt / dv]];
-    try { navigator.clipboard.writeText(rows.map(r => r.join('\t')).join('\n')); } catch { /* ignore */ } };
   const vp = (title, ex, col) => proof({ title, def: `Quantities of ${line[1].toLowerCase()}.`, f, extra: ex ? i => (!extra || extra(i)) && ex(i) : extra, dims: ['customer', 'product', 'month', 'market', 'verkoper'], col });
   return (
     <div className="page-area fin-scroll" key="volumes">
@@ -4127,15 +4211,13 @@ function Volumes({ f, setF }) {
         </Panel>
       </div>
       <div className="charts-row">
-        <Panel title="Volume per Verkoper" subtitle="Avg price = revenue ÷ quantity in that unit · New/Stopped = buyers vs comparison · click a row" height={340} className="fin-fixed" style={{ flex: 1 }} hideToggle
-          controls={<ExportExcelButton filename="volume_per_verkoper.xlsx" headers={head} rows={rows} />}>
-          <InlineTable headers={head} rows={rows} height="100%" onRowClick={i => vp(`${reps[i].n} · ${line[1]}`, j => X.facts.v[j] === reps[i].v, unit)} />
+        <Panel title="Volume per Verkoper" subtitle="Avg price = revenue ÷ quantity in that unit · New/Stopped = buyers vs comparison · click a row" height={340} className="fin-fixed seller-volume-panel" style={{ flex: 1 }} hideToggle>
+          <InlineTable fit headers={head} rows={rows} height="100%" onRowClick={i => vp(`${reps[i].n} · ${line[1]}`, j => X.facts.v[j] === reps[i].v, unit)} />
         </Panel>
       </div>
       <div className="charts-row">
         <Panel title={`${unit === 'k' ? 'Tonnes' : 'Pieces'} per Verkoper, Week by Week`} subtitle={`Monday–Sunday weeks through ${X.reportLabel} (last invoice ${X.invoiceLabel}); the current week is still running. Ignores the period and shows the most recent weeks; daily data starts Apr 2026. Click a cell for the customers and products behind it, or a verkoper name for their week-by-week breakdown.`} height={480} className="fin-fixed" style={{ flex: 1 }} hideToggle
-          controls={<><div className="view-tog">{[[4, '4 weeks'], [8, '8 weeks'], [13, '13 weeks'], [26, '26 weeks'], [0, 'All weeks']].map(([n, l]) => <button key={n} className={`vt-btn${wk === n ? ' active' : ''}`} onClick={() => setWk(n)}>{l}</button>)}</div>
-            <button className="panel-btn" onClick={copyWk}>Copy table</button></>}>
+          controls={<div className="view-tog">{[[4, '4 weeks'], [8, '8 weeks'], [13, '13 weeks'], [26, '26 weeks'], [0, 'All weeks']].map(([n, l]) => <button key={n} className={`vt-btn${wk === n ? ' active' : ''}`} onClick={() => setWk(n)}>{l}</button>)}</div>}>
           <WeekTable T={wkTbl} qf={qf} onCell={wkProof} onRep={wkRepProof} />
         </Panel>
       </div>
@@ -4255,7 +4337,7 @@ function ProductsPrice({ f, setF }) {
   const pOpt = colOpt(labels, ms.map(m => cK.get(m) ? +((cR.get(m) || 0) / 100 / cK.get(m)).toFixed(3) : null), cm ? cm.map(m => pK.get(m) ? +((pR.get(m) || 0) / 100 / pK.get(m)).toFixed(3) : null) : null, { fmtV: v => '€ ' + v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), axisFmt: v => '€' + v.toLocaleString('de-DE', { minimumFractionDigits: 2 }), line: true, curName: '€/kg', curColor: '#40BCF3', cmpColor: '#8A9AA1' });
   const gr = useMemo(() => aggregate(K.cur, i => X.facts.G[i]), [K]), grC = useMemo(() => aggregate(K.cmp, i => X.facts.G[i]), [K]), grB = useMemo(() => aggregate(K.curC, i => X.facts.G[i]), [K]);
   const mix = [0, 1, 2, 3, 4, 5].filter(g => gr.get(g)?.rev || grC.get(g)?.rev).map(gi => ({ gi, n: GROUPS[gi], v: gr.get(gi)?.rev || 0, c: K.cmp ? (grC.get(gi)?.rev || 0) : null, g: K.cmp ? growth(grB.get(gi)?.rev || 0, grC.get(gi)?.rev || 0) : null }));
-  const [open, setOpen] = useState(new Set());
+  const [open, setOpen] = useState(() => new Set(GROUPS.map((_, i) => 'g' + i)));
   const tree = useMemo(() => {
     const cr = aggregate(K.cur, i => X.facts.g[i]), cc = aggregate(K.cmp, i => X.facts.g[i]), pr = aggregate(K.cur, i => X.facts.p[i]), pc = aggregate(K.cmp, i => X.facts.p[i]);
     const cb = aggregate(K.curC, i => X.facts.g[i]), pb = aggregate(K.curC, i => X.facts.p[i]), gb = aggregate(K.curC, i => X.facts.G[i]);
@@ -4292,36 +4374,34 @@ function ProductsPrice({ f, setF }) {
         <Kpi color="green" label="Feed € / kg" value={e2(fdP)} sub={<><Trend g={growth(fdB, fdPC)} /><span>{tonD(FD.kg)}</span></>} onClick={feedByProduct} />
         <Kpi color="amber" label="Revenue" value={fmtFull(K.rev)} sub={<><Trend g={growth(K.revCur4Cmp, K.revC)} /><span>all groups</span></>} onClick={() => proof({ title: 'Revenue by product group', def: 'Revenue for the selection.', f, dims: ['group', 'category', 'product'] })} />
       </div>
-      <div className="charts-row">
-        <Panel title="Milk Powder: Tonnes per Month" subtitle={P.cmp ? `vs ${P.cmpLabel}` : 'No comparison'} height={300} className="fin-fixed" style={{ flex: 1 }} tableHeaders={['Month', 'Tonnes', 'Comparison']} tableRows={ms.map((m, i) => [X.mLabel[m], tonD(cK.get(m) || 0), cm ? tonD(pK.get(cm[i]) || 0) : '—'])}><EC option={tOpt} /></Panel>
-        <Panel title="Milk Powder: € per kg per Month" subtitle="Axis starts near the lowest price so movements are visible" height={300} className="fin-fixed" style={{ flex: 1 }} tableHeaders={['Month', '€/kg', 'Comparison']} tableRows={ms.map((m, i) => [X.mLabel[m], e2(cK.get(m) ? (cR.get(m) || 0) / 100 / cK.get(m) : null), cm ? e2(pK.get(cm[i]) ? (pR.get(cm[i]) || 0) / 100 / pK.get(cm[i]) : null) : '—'])}><EC option={pOpt} /></Panel>
-      </div>
-      <div className="charts-row">
-        <Panel title="Group → Category → Product" subtitle="Click a group or category to open it · every level adds up to the level above" height={420} className="fin-fixed" style={{ flex: 1.6 }} hideToggle>
-          <div className="tbl-wrap" style={{ height: '100%', overflow: 'auto' }}>
+      <div className="charts-row product-price-grid">
+        <Panel title="Milk Powder: Tonnes per Month" subtitle={P.cmp ? `vs ${P.cmpLabel}` : 'No comparison'} height={420} className="fin-fixed" style={{ flex: 1 }} tableHeaders={['Month', 'Tonnes', 'Comparison']} tableRows={ms.map((m, i) => [X.mLabel[m], tonD(cK.get(m) || 0), cm ? tonD(pK.get(cm[i]) || 0) : '—'])}><EC option={tOpt} /></Panel>
+        <Panel title="Milk Powder: € per kg per Month" subtitle="Weighted average selling price, excluding VAT" height={420} className="fin-fixed" style={{ flex: 1 }} tableHeaders={['Month', '€/kg', 'Comparison']} tableRows={ms.map((m, i) => [X.mLabel[m], e2(cK.get(m) ? (cR.get(m) || 0) / 100 / cK.get(m) : null), cm ? e2(pK.get(cm[i]) ? (pR.get(cm[i]) || 0) / 100 / pK.get(cm[i]) : null) : '—'])}><EC option={pOpt} /></Panel>
+        <Panel title="Group → Category → Product" subtitle="Click a group or category to open it · every level adds up to the level above" height={520} className="fin-fixed price-tree-panel" hideToggle>
+          <div className="tbl-wrap price-tree-scroll" style={{ overflowY: 'auto' }}>
             <table className="itbl tree">
               <thead><tr><th>Group / category / product</th><th>Revenue</th>{K.cmp && <><th>Comparison</th><th>Change</th></>}<th>Share</th><th>Tonnes</th><th>Pieces</th></tr></thead>
               <tbody>
                 {tree.map((r, i) => (
                   <tr key={i} onClick={r.key ? () => toggle(r.key) : undefined} style={r.key ? { cursor: 'pointer' } : undefined}>
-                    <td style={{ paddingLeft: 8 + r.lvl * 18, fontWeight: r.lvl === 0 ? 700 : 400 }}>{r.key ? (open.has(r.key) ? '▾ ' : '▸ ') : ''}{r.l}</td>
-                    <td>{fmtFull(r.v)}</td>{K.cmp && <><td>{fmtFull(r.c)}</td><td className={r.b >= r.c ? 'up' : 'down'}>{pctTxt(growth(r.b, r.c))}</td></>}
-                    <td>{K.rev ? fmtShare(r.v / K.rev * 100) : '—'}</td><td>{r.lvl === 2 ? (r.byKg ? tonD(r.kg) : '—') : (r.kg ? tonD(r.kg) : '—')}</td><td>{r.lvl === 2 ? (r.byKg ? '—' : fmtN(r.pcs)) : (r.pcs ? fmtN(r.pcs) : '—')}</td>
+                    <td style={{ paddingLeft: 8 + r.lvl * 18, fontWeight: r.lvl === 0 ? 700 : 400 }}>{r.key ? <button type="button" className="price-tree-toggle" aria-expanded={open.has(r.key)} onClick={e => { e.stopPropagation(); toggle(r.key); }}><span aria-hidden="true">{open.has(r.key) ? '▾ ' : '▸ '}</span>{r.l}</button> : r.l}</td>
+                    <td><span className="price-tree-mobile-label" aria-hidden="true">Revenue</span>{fmtFull(r.v)}</td>{K.cmp && <><td><span className="price-tree-mobile-label" aria-hidden="true">Comparison</span>{fmtFull(r.c)}</td><td className={r.b >= r.c ? 'up' : 'down'}><span className="price-tree-mobile-label" aria-hidden="true">Change</span>{pctTxt(growth(r.b, r.c))}</td></>}
+                    <td><span className="price-tree-mobile-label" aria-hidden="true">Share</span>{K.rev ? fmtShare(r.v / K.rev * 100) : '—'}</td><td><span className="price-tree-mobile-label" aria-hidden="true">Tonnes</span>{r.lvl === 2 ? (r.byKg ? tonD(r.kg) : '—') : (r.kg ? tonD(r.kg) : '—')}</td><td><span className="price-tree-mobile-label" aria-hidden="true">Pieces</span>{r.lvl === 2 ? (r.byKg ? '—' : fmtN(r.pcs)) : (r.pcs ? fmtN(r.pcs) : '—')}</td>
                   </tr>
                 ))}
-                <tr className="tot"><td>Total</td><td>{fmtFull(K.rev)}</td>{K.cmp && <><td>{fmtFull(K.revC)}</td><td>{pctTxt(growth(K.revCur4Cmp, K.revC))}</td></>}<td>100,0%</td><td>{tonD(K.kg)}</td><td>{fmtN([...gr.values()].reduce((s, x) => s + x.pcs, 0))}</td></tr>
+                <tr className="tot"><td>Total</td><td><span className="price-tree-mobile-label" aria-hidden="true">Revenue</span>{fmtFull(K.rev)}</td>{K.cmp && <><td><span className="price-tree-mobile-label" aria-hidden="true">Comparison</span>{fmtFull(K.revC)}</td><td><span className="price-tree-mobile-label" aria-hidden="true">Change</span>{pctTxt(growth(K.revCur4Cmp, K.revC))}</td></>}<td><span className="price-tree-mobile-label" aria-hidden="true">Share</span>100,0%</td><td><span className="price-tree-mobile-label" aria-hidden="true">Tonnes</span>{tonD(K.kg)}</td><td><span className="price-tree-mobile-label" aria-hidden="true">Pieces</span>{fmtN([...gr.values()].reduce((s, x) => s + x.pcs, 0))}</td></tr>
               </tbody>
             </table>
           </div>
         </Panel>
-        <div className="charts-col" style={{ flex: 1 }}>
+          <Panel title="Product Mix by Group" subtitle="Click a group to filter this page" height={520} className="fin-fixed" tableHeaders={['Group', 'Revenue', 'Share']} tableRows={mix.map(m => [m.n, fmtFull(m.v), K.rev ? fmtShare(m.v / K.rev * 100) : '—'])}>
+            <EC option={hbarOpt(mix, { cmp: !!K.cmp, colors: mix.map(m => GROUP_COLORS[m.gi]), axisRoom: true })} onEvents={{ click: p => { const m = mix[p.dataIndex]; if (m && m.gi < 5) setF(x => ({ ...x, grps: [m.n] })); } }} />
+          </Panel>
+      </div>
+      <div className="charts-row">
           <Panel title="Feed: Tonnes and Price" subtitle="Products sold by weight" className="hug" hideToggle noZoom>
-            {FD.kg ? <div style={{ fontSize: 13 }}><p style={{ margin: '0 0 8px' }}>{tonD(FD.kg)} at <b>{e2(fdP)}/kg</b>{FD.kgC ? <> · comparison {tonD(FD.kgC)} at {e2(fdPC)}/kg</> : null}.</p><button className="panel-btn" onClick={feedByProduct}>Show feed price by product</button></div> : <div className="watch-empty">No feed sold by weight in this selection.</div>}
+            {FD.kg ? <div style={{ fontSize: 15 }}><p style={{ margin: '0 0 8px' }}>{tonD(FD.kg)} at <b>{e2(fdP)}/kg</b>{FD.kgC ? <> · comparison {tonD(FD.kgC)} at {e2(fdPC)}/kg</> : null}.</p><button className="panel-btn" onClick={feedByProduct}>Show feed price by product</button></div> : <div className="watch-empty">No feed sold by weight in this selection.</div>}
           </Panel>
-          <Panel title="Product Mix by Group" subtitle="Click a group to filter this page" height={260} className="fin-fixed" tableHeaders={['Group', 'Revenue', 'Share']} tableRows={mix.map(m => [m.n, fmtFull(m.v), K.rev ? fmtShare(m.v / K.rev * 100) : '—'])}>
-            <EC option={hbarOpt(mix, { cmp: !!K.cmp, colors: mix.map(m => GROUP_COLORS[m.gi]) })} onEvents={{ click: p => { const m = mix[p.dataIndex]; if (m && m.gi < 5) setF(x => ({ ...x, grps: [m.n] })); } }} />
-          </Panel>
-        </div>
       </div>
     </div>
   );
@@ -4430,7 +4510,7 @@ function Gauge({ value, label, py }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', flex: 1 }}>
       <svg viewBox="0 0 100 58" style={{ width: '100%', maxWidth: 110, overflow: 'visible' }}><g dangerouslySetInnerHTML={{ __html: arc(-30, 0, '#D95C5C') + arc(0, 10, '#E5A93D') + arc(10, 30, '#2E9B62') + `<line x1="${cx}" y1="${cy}" x2="${n.x}" y2="${n.y}" stroke="#1F3741" stroke-width="2.5" stroke-linecap="round"/><circle cx="${cx}" cy="${cy}" r="3.5" fill="#1F3741"/>` }} /></svg>
-      <div style={{ fontSize: 16, fontWeight: 800, fontFamily: 'JetBrains Mono,monospace', color, marginTop: -2 }}>{pct1(value)}</div>
+      <div style={{ fontSize: 18, fontWeight: 850, fontFamily: 'JetBrains Mono,monospace', color, marginTop: -2 }}>{pct1(value)}</div>
       <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '.05em' }}>{label}</div>
       <div style={{ fontSize: 12, color: 'var(--muted)' }}>Comparison: {pct1(py)}</div>
     </div>
@@ -5089,6 +5169,198 @@ function Shell({ userName, handleLogout }) {
 const VIEW_KEYS = ['dairytop_last_page', KEY];
 function clearViewState() { VIEW_KEYS.forEach(k => { try { sessionStorage.removeItem(k); } catch { /* ignore */ } }); }
 
+const BASE_CSS = css + TYPO_CSS + EXTRA_CSS + MOBILE_CSS + HEADER_CSS + PANEL_CSS;
+const DASHBOARD_CSS = dashboardTypography(BASE_CSS) + `
+body{font-weight:450}
+.kpi-period-label{color:#0A5278;font-size:14px;font-weight:750;text-decoration:underline;text-underline-offset:3px;}
+.sales-rep-kpi-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;padding:6px 10px 6px 12px;background:var(--surface);border:var(--hairline);border-radius:var(--r-sm);}
+.sales-rep-kpi-toolbar>.kpi-note{flex:1 1 26rem !important;min-width:0;margin-bottom:0 !important;}
+.sales-rep-kpi-toolbar>.sales-rep-exclude{
+  --johan-edge:#83A8C0;--johan-fill:#fff;--johan-icon-fill:#EDF6FC;
+  margin-left:auto;min-height:37px;min-width:177px;padding:0;border:1px solid transparent;border-radius:7px;
+  position:relative;display:inline-flex;align-items:stretch;gap:0;
+  background:var(--johan-fill);color:#143854;font-weight:700;white-space:nowrap;
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude::after{
+  content:'';position:absolute;inset:-1px;pointer-events:none;border-radius:7px;
+  box-shadow:inset 0 0 0 3.5px var(--johan-edge);
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude>.sales-rep-exclude-icon{
+  width:34px;flex:0 0 34px;display:grid;place-items:center;
+  background:var(--johan-icon-fill);border-right:1px solid var(--johan-edge);border-radius:6px 0 0 6px;
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude .sales-rep-exclude-icon svg{display:block;width:16px;height:16px;}
+.sales-rep-kpi-toolbar>.sales-rep-exclude>.sales-rep-exclude-label{
+  align-self:center;padding:0 13px 0 10px;line-height:1.15;
+}
+@media(hover:hover) and (pointer:fine){
+  .sales-rep-kpi-toolbar>.sales-rep-exclude[aria-pressed="false"]{
+    transition:background-color .16s ease,box-shadow .16s ease;
+  }
+  .sales-rep-kpi-toolbar>.sales-rep-exclude[aria-pressed="false"]:hover{
+    --johan-fill:#E9F5FD;--johan-icon-fill:#D8EBF8;--johan-edge:#3579A4;
+    box-shadow:0 2px 6px rgba(20,70,105,.16);
+  }
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude[aria-pressed="true"]{
+  --johan-edge:#5B96BA;--johan-fill:#DCEFFD;--johan-icon-fill:#155882;color:#123C5B;
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude[aria-pressed="true"]>.sales-rep-exclude-icon{color:#fff;}
+@media(forced-colors:active){
+  .sales-rep-kpi-toolbar>.sales-rep-exclude{border-color:ButtonText;}
+}
+.sales-rep-kpi-toolbar>.sales-rep-exclude:focus-visible{outline:2px solid #0A73C2;outline-offset:3px;}
+/* Shared KPI layout: all cards in a row share title, value, and description tracks. */
+.kpi-strip>.kpi-card{min-width:0;display:grid;grid-template-rows:minmax(auto,1fr) auto minmax(auto,1fr);row-gap:6px;}
+.kpi-strip>.kpi-card>.kpi-lbl{grid-row:1;align-self:start;margin:0;font-size:13.3px;overflow-wrap:anywhere;}
+.kpi-strip>.kpi-card>.kpi-val{grid-row:2;align-self:center;word-break:normal;overflow-wrap:anywhere;}
+.kpi-strip>.kpi-card>.kpi-chg{grid-row:3;align-self:end;margin:0;min-width:0;overflow-wrap:anywhere;}
+.kpi-strip>.kpi-card>.kpi-chg>*{min-width:0;}
+@media screen and (min-width:901px){
+  .page-area .kpi-strip{
+    --kpi-columns:1;
+    display:grid;grid-template-columns:repeat(var(--kpi-columns),minmax(0,1fr));gap:7px 10px;
+  }
+  .page-area .kpi-strip>.kpi-card{min-width:0;}
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(2)){--kpi-columns:2;}
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(3)){--kpi-columns:3;}
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(4)){--kpi-columns:4;}
+}
+@media screen and (min-width:1141px){
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(5)){--kpi-columns:5;}
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(6)){--kpi-columns:6;}
+  .page-area .kpi-strip:has(>.kpi-card:nth-child(7)){--kpi-columns:7;}
+}
+@supports(grid-template-rows:subgrid){
+  @media screen{
+    .page-area .kpi-strip>.kpi-card{grid-row:span 3;grid-template-rows:subgrid;}
+  }
+}
+@media(min-width:901px){
+  .page-area .verkoper-chart-grid{
+    display:grid;flex:none;grid-template-columns:repeat(2,minmax(0,1fr));
+    grid-template-rows:minmax(400px,auto) minmax(610px,auto);align-items:stretch;
+  }
+  .verkoper-chart-grid>.charts-col{display:contents;}
+  .verkoper-chart-grid>.charts-col:first-child>.chart-panel{grid-column:1;}
+  .verkoper-chart-grid>.charts-col:last-child>.chart-panel{grid-column:2;}
+  .verkoper-chart-grid>.charts-col>.chart-panel:first-child{grid-row:1;}
+  .verkoper-chart-grid>.charts-col>.chart-panel:nth-child(2){grid-row:2;}
+  .verkoper-chart-grid>.charts-col>.feed-milk-panel{height:auto !important;}
+}
+@media(max-width:900px){
+  .chart-panel.feed-milk-panel .cp-body{height:500px !important;min-height:500px !important;}
+  .kpi-strip>.kpi-card>.kpi-lbl{font-size:10px !important;}
+  .sales-rep-kpi-toolbar>.kpi-note{flex-basis:100% !important;}
+  .kpi-period-label{font-size:13px;}
+}
+@media(min-width:1251px){.topbar .tb-search{flex-basis:360px;}}
+@media(max-width:900px){
+  .topbar .tb-title{white-space:normal;overflow-wrap:anywhere;}
+  .topbar .tb-right{gap:3px !important;}
+  .topbar .lang-sw button{min-width:32px;padding-inline:5px;}
+}
+/* Jacob's screenshot review: prime controls stay on the title row at every width. */
+.chart-panel{container-type:inline-size;}
+.chart-panel>.cp-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:4px 8px;}
+.cp-head>.cp-title{grid-area:1/1;min-width:0;min-height:24px;align-content:center;overflow-wrap:anywhere;}
+.cp-head>.cp-actions{grid-area:1/2;display:flex;align-items:center;justify-content:flex-end;gap:4px;min-height:24px;}
+.cp-head>.cp-actions .view-tog,.cp-head>.cp-actions .cp-zoom{flex-wrap:nowrap;}
+.cp-head>.cp-sub{grid-column:1/-1;min-width:0;overflow-wrap:anywhere;}
+.cp-head>.cp-tag{grid-column:1;justify-self:start;}
+.cp-head>.cp-extra{grid-column:1/-1;min-width:0;}
+.cp-head>.cp-controls{grid-column:1/-1;display:flex;justify-content:flex-end;flex-wrap:wrap;gap:4px;min-width:0;}
+.cp-head>.cp-controls .view-tog{flex-wrap:wrap;}
+.cp-head .panel-select{max-width:100%;}
+@container (max-width:380px){
+  .cp-head .cp-actions .vt-btn>span{display:none;}
+  .cp-head .cp-actions .vt-btn{padding-inline:5px;min-width:23px;}
+}
+@container (max-width:215px){
+  .cp-head>.cp-actions{grid-column:1/-1;grid-row:1;justify-self:end;}
+  .cp-head>.cp-title{grid-column:1/-1;grid-row:2;}
+}
+.fit-table,.week-blocks{min-width:0;}
+.fit-table{overflow:hidden;}
+.fit-table .inline-table-scroll,.week-blocks{overflow-y:auto !important;overflow-x:hidden !important;}
+.fit-table .itbl,.week-blocks .itbl{min-width:0;width:100%;table-layout:auto;}
+.fit-table .itbl :is(th,td),.week-blocks .itbl :is(th,td){
+  min-width:0;max-width:none;white-space:normal;overflow-wrap:anywhere;overflow:visible;
+  padding:6px clamp(2px,.42vw,8px);letter-spacing:normal;
+}
+.fit-table .itbl abbr{text-decoration:none;}
+.fit-table .itbl:has(.rank) :is(th,td):first-child{width:1%;min-width:0;max-width:none;}
+.fit-table .itbl:has(.rank) :is(th,td):nth-child(2){min-width:5ch;left:auto;box-shadow:none;}
+.fit-table .itbl tbody td,.week-blocks .itbl tbody td{color:#26394b;}
+.itbl .rank{width:auto;min-width:22px;max-width:none;padding-inline:3px;white-space:nowrap;overflow-wrap:normal;}
+.itbl .rank-head,.itbl td.table-number,.itbl .table-number .wk-link{
+  white-space:nowrap;overflow-wrap:normal;word-break:normal;font-variant-numeric:tabular-nums;
+}
+.itbl .rank-head .table-sort-mark{margin-inline-start:2px;}
+.week-blocks{flex:1;min-height:0;}
+.week-blocks .itbl{margin-bottom:12px;}
+.week-blocks caption{text-align:left;font-weight:700;color:#26394b;padding:5px 0;}
+.week-blocks .itbl th:first-child{width:24%;}
+.week-blocks .wk-h2{color:inherit;opacity:.88;}
+.wk-link{font:inherit;color:#26394b;background:none;border:0;cursor:pointer;padding:0;text-align:inherit;overflow-wrap:anywhere;max-width:100%;}
+.wk-link:hover,.wk-link:focus-visible{text-decoration:underline;}
+
+/* Reflow the full row when the actual table (including numeric values) won't fit. */
+.fit-stacked .itbl,.fit-stacked .itbl :is(thead,tbody,tfoot){display:block;}
+.fit-stacked .itbl tr{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,145px),1fr));padding:3px 6px;}
+.fit-stacked .itbl thead tr{background:#0E2A4D;grid-template-columns:repeat(auto-fit,minmax(min(100%,100px),1fr));}
+.fit-stacked .itbl tbody tr{border-bottom:1px solid var(--border);padding-block:7px;}
+.fit-stacked .itbl :is(th,td){position:static !important;width:auto !important;min-width:0 !important;max-width:none !important;box-shadow:none;border:0;text-align:left;}
+.fit-stacked .itbl td[data-col]::before{
+  content:attr(data-col);display:block;white-space:normal;font-weight:650;font-size:.82em;color:#4C6375;
+}
+
+
+/* Local acceptance follow-up: preserve axis room and readable current-week contrast. */
+.week-blocks .itbl thead th.wk-current{background:#175484;color:#fff;}
+.week-blocks .itbl :is(tbody,tfoot) td.wk-current{background:#EAF5FC;color:#16324A;}
+.week-blocks .itbl th.wk-current .wk-h2{opacity:1;}
+/* Align product panels without shortening the ranking or expanding the page on every tree click. */
+@media(min-width:901px){
+  .page-area .product-ranking-row{flex:none;}
+  .product-ranking-row > .charts-col > .chart-panel.product-roomy{
+    flex:1 0 auto !important;height:auto !important;min-height:var(--fin-fixed-h);
+  }
+  .product-ranking-row .product-roomy .cp-body{min-height:500px;}
+  .page-area.fin-scroll .charts-row.product-price-grid{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;
+  }
+  .page-area.fin-scroll .product-price-grid > .chart-panel.fin-fixed{
+    height:auto !important;min-height:var(--fin-fixed-h) !important;align-self:stretch;
+    contain:size;
+  }
+}
+.price-tree-scroll{container-type:inline-size;}
+.price-tree-scroll .tree :is(td,th){padding:4px 6px;}
+.price-tree-scroll .tree td:not(:first-child){white-space:nowrap;font-variant-numeric:tabular-nums;}
+.price-tree-scroll .tree :is(td,th):first-child{white-space:normal;overflow-wrap:anywhere;}
+.price-tree-toggle{border:0;background:none;color:inherit;font:inherit;text-align:start;cursor:pointer;padding:0;}
+.price-tree-toggle:hover,.price-tree-toggle:focus-visible{text-decoration:underline;}
+.price-tree-mobile-label{display:none;}
+@container(max-width:575px){
+  .price-tree-scroll .tree,.price-tree-scroll .tree tbody{display:block;width:100%;min-width:0;}
+  .price-tree-scroll .tree thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);}
+  .price-tree-scroll .tree tr{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));border-bottom:1px solid var(--border);}
+  .price-tree-scroll .tree td{position:static;width:auto;min-width:0;max-width:none;border:0;text-align:start;}
+  .price-tree-scroll .tree td:first-child{grid-column:1/-1;}
+  .price-tree-mobile-label{display:block;font-size:.82em;color:var(--muted);white-space:normal;}
+}
+@media(max-width:900px){
+  .chart-panel.product-roomy .cp-body{height:480px !important;min-height:480px !important;}
+  .product-price-grid .price-tree-panel .cp-body{height:460px !important;min-height:460px !important;}
+}
+
+@media(max-width:900px){
+  .chart-panel.customer-roomy .cp-body{height:520px !important;min-height:520px !important;}
+}
+
+`;
+
 export default function App() {
   // 'login' → sign-in form · 'loading' → real data download · 'ready' → dashboard
   const [phase, setPhase] = useState(() => {
@@ -5126,7 +5398,7 @@ export default function App() {
   const handleLogin = u => { clearViewState(); localStorage.setItem(AUTH_ACTIVITY_KEY, String(Date.now())); setUserName(u || ''); try { localStorage.setItem(AUTH_USER_KEY, u || ''); } catch { /* ignore */ } setPhase('loading'); };
   const finishLoading = useCallback(() => setPhase('ready'), []);
   const handleLogout = endSession;
-  const style = <style>{css + TYPO_CSS + EXTRA_CSS + MOBILE_CSS + HEADER_CSS + PANEL_CSS}</style>;
+  const style = <style>{phase === 'ready' ? DASHBOARD_CSS : BASE_CSS}</style>;
   if (phase === 'login') return <LangProvider>{style}<Login onLogin={handleLogin} /></LangProvider>;
   if (phase === 'loading' || !hasDashData()) return <LangProvider>{style}<DashboardWelcome userName={userName} onComplete={finishLoading} onSignOut={endSession} /></LangProvider>;
   return (

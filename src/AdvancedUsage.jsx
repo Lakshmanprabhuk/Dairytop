@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { rpc } from './utils/dmisData.js';
 import { usageReport } from './utils/usageReport.js';
+import { usagePeriodBounds } from './utils/usagePeriod.js';
 import { TRACKED_PAGES } from './utils/analytics.js';
 import { questionText } from './utils/chatQA.js';
 
@@ -59,17 +60,16 @@ const EVENT_NAMES = {
   chat_question: 'Asked a chatbot question', chat_feedback: 'Rated a chatbot answer', error: 'Encountered an error',
 };
 
-export default function AdvancedUsage({ range, user, nonce, Panel, pageLabel, liveData, users = [] }) {
+export default function AdvancedUsage({ range, selectedDate, user, nonce, Panel, pageLabel, liveData, users = [] }) {
   const [events, setEvents] = useState([]), [state, setState] = useState('loading');
   const [selected, setSelected] = useState('');
   useEffect(() => {
     let active = true;
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setState('loading');
-    const to = new Date(), from = new Date(to);
-    if (range === 'today') {
-      from.setTime(Math.floor((to.getTime() + 19800000) / 86400000) * 86400000 - 19800000);
-    } else from.setTime(to.getTime() - Math.min(180, Number(range) || 30) * 86400000);
+    const bounds = usagePeriodBounds(range, selectedDate);
+    if (!bounds) return;
+    const { from, to } = bounds;
     (async () => {
       const collected = [];
       let after = 0, more = true;
@@ -83,7 +83,7 @@ export default function AdvancedUsage({ range, user, nonce, Panel, pageLabel, li
       if (active) { setEvents(collected); setState(more ? 'limited' : 'ready'); }
     })().catch(() => { if (active) setState('error'); });
     return () => { active = false; };
-  }, [range, user, nonce]);
+  }, [range, selectedDate, user, nonce]);
   const report = useMemo(() => usageReport(events), [events]);
   const label = id => TRACKED_PAGES.includes(id) ? pageLabel(TRACKED_PAGES.indexOf(id) + 1) : id;
   const component = value => {

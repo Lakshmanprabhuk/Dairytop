@@ -1,6 +1,7 @@
 import { rankProductQuantity } from './utils/topProducts.js';
 import { measure } from './utils/telemetry.js';
 import AdvancedUsage from './AdvancedUsage.jsx';
+import { usageCalendarDate, usagePeriodBounds } from './utils/usagePeriod.js';
 /* ════════════════════════════════════════════════════════════════════════
    DairyTop Business Intelligence — the whole dashboard in one file.
    Data:     src/dash.json (schema 5.0.0) is the only source of figures.
@@ -4732,6 +4733,10 @@ const UG_CSS = `
 .ug-seg button:last-child{border-right:0;}
 .ug-seg button:hover{background:#EEF8FE;}
 .ug-seg button.on{background:#1F3741;color:#fff;}
+.ug-date-form{display:flex;align-items:center;gap:8px;flex-wrap:wrap;max-width:100%;}
+.ug-date-form .ug-sel{min-width:0;max-width:100%;box-sizing:border-box;}
+.ug-date-form button:disabled{opacity:.5;cursor:not-allowed;}
+.ug-date-label{color:#435D69;font-size:12px;}
 .ug-session-control{display:flex;align-items:center;gap:8px;min-width:0;max-width:100%;}
 .ug-session-control .ug-lbl{color:#D7EAF3;}
 .ug-session-select{max-width:100%;width:340px;text-overflow:ellipsis;}
@@ -4789,9 +4794,23 @@ const UG_CSS = `
 
 function Usage() {
   const [range, setRange] = useState('30');
+  const [selectedDate, setSelectedDate] = useState('');
+  const [draftDate, setDraftDate] = useState('');
+  const [dateOpen, setDateOpen] = useState(false);
+  const today = usageCalendarDate(new Date());
+  const canApplyDate = !!usagePeriodBounds('date', draftDate);
+  const selectPreset = preset => { setDateOpen(false); setRange(preset); };
+  const applyDate = e => {
+    e.preventDefault();
+    if (!canApplyDate) return;
+    setSelectedDate(draftDate);
+    setRange('date');
+  };
   const [user, setUser] = useState('');
   const [metric, setMetric] = useState('ms');
-  const [data, setData] = useState(null);
+  const [result, setResult] = useState(null);
+  const queryKey = JSON.stringify([range, range === 'date' ? selectedDate : '', user]);
+  const data = result?.key === queryKey ? result.data : null;
   const [state, setState] = useState('loading');   // loading | ready | error | denied
   const [stamp, setStamp] = useState(null);
   const [nonce, setNonce] = useState(0);
@@ -4799,18 +4818,15 @@ function Usage() {
 
   useEffect(() => {
     let live = true;
-    const now = new Date(), to = new Date(now.getTime() + 60_000);
-    let from;
-    if (range === 'today') {   // since midnight IST
-      const ist = new Date(now.getTime() + 5.5 * 3600_000); ist.setUTCHours(0, 0, 0, 0);
-      from = new Date(ist.getTime() - 5.5 * 3600_000);
-    } else from = new Date(now.getTime() - (+range) * 86400_000);
+    const bounds = usagePeriodBounds(range, selectedDate, new Date(), 60_000);
+    if (!bounds) return;
+    const { from, to } = bounds;
     setState(s => s === 'ready' ? 'ready' : 'loading');
     rpc('dmis_usage', { p_from: from.toISOString(), p_to: to.toISOString(), p_user: user || null })
-      .then(d => { if (!live) return; flashOn.current = liveFetch.current; liveFetch.current = false; gen.current += 1; setData(d); setState('ready'); setStamp(new Date()); })
+      .then(d => { if (!live) return; flashOn.current = liveFetch.current; liveFetch.current = false; gen.current += 1; setResult({ key: queryKey, data: d }); setState('ready'); setStamp(new Date()); })
       .catch(e => { if (live) setState(e.status === 401 || e.status === 403 || /admin/.test(e.message) ? 'denied' : 'error'); });
     return () => { live = false; };
-  }, [range, user, nonce]);
+  }, [range, selectedDate, user, nonce, queryKey]);
   /* live: Supabase Realtime signal on each saved batch of events (admin-only private channel) */
   const [live, setLive] = useState('off');           // off | live | reconnecting | denied
   // Highlight a number briefly only when a live update changed it (not on first load, filter changes or manual refresh).
@@ -4867,30 +4883,39 @@ function Usage() {
       <style>{UG_CSS}</style>
       <div className="ug-bar">
         <span className="ug-lbl">Period</span>
-        <div className="ug-seg">{UG_RANGES.map(([k, l]) => <button key={k} className={range === k ? 'on' : ''} onClick={() => setRange(k)}>{l}</button>)}</div>
+        <div className="ug-seg" role="group" aria-label="Usage period">
+          {UG_RANGES.map(([k, l]) => <button key={k} type="button" className={range === k ? 'on' : ''} aria-pressed={range === k} onClick={() => selectPreset(k)}>{l}</button>)}
+          <button type="button" className={range === 'date' ? 'on' : ''} aria-expanded={dateOpen} aria-controls="ug-custom-date" onClick={() => { setDraftDate(selectedDate); setDateOpen(v => !v); }}>Pick a date</button>
+        </div>
+        <form className="ug-date-form" id="ug-custom-date" hidden={!dateOpen} style={!dateOpen ? { display: 'none' } : undefined} onSubmit={applyDate}>
+          <label className="ug-date-label" htmlFor="ug-date">Date (IST)</label>
+          <input id="ug-date" className="ug-sel" type="date" value={draftDate} max={today} required onChange={e => setDraftDate(e.target.value)} />
+          <button type="submit" className="ug-refresh" disabled={!canApplyDate}>Apply</button>
+        </form>
+        {range === 'date' && <span className="ug-date-label" role="status">Showing {dLab(selectedDate)} (IST)</span>}
         <span className="ug-lbl">User</span>
         <select className="ug-sel" value={user} onChange={e => setUser(e.target.value)}>
           <option value="">All users</option>
-          {(D.users || []).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
+          {(result?.data?.users || []).map(u => <option key={u.id} value={u.id}>{u.name}</option>)}
         </select>
         <div className="ug-meta">
-          {state === 'error' ? <span style={{ color: '#D95C5C' }}>Could not load the usage data</span> : stamp && <span>Updated {stamp.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}{lastAct ? ` · last activity ${lastAct.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</span>}
+          {state === 'error' ? <span style={{ color: '#D95C5C' }}>Could not load the usage data</span> : stamp && data && <span>Updated {stamp.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}{lastAct ? ` · last activity ${lastAct.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', second: '2-digit' })}` : ''}</span>}
           <span className={`ug-live ug-live-${live}`} title={live === 'live' ? 'Updates within seconds of new activity (Supabase Realtime)' : 'Live updates unavailable — refreshing every minute'}>{live === 'live' ? 'Live' : live === 'reconnecting' ? 'Reconnecting…' : 'Every minute'}</span>
           <button className="ug-refresh" onClick={() => setNonce(n => n + 1)}>↻ Refresh</button>
         </div>
       </div>
       <div className="kpi-strip">
-        <Kpi color="blue" label="Active users" value={state === 'loading' && !data ? '…' : fl('users', fmtN(K.users || 0))} sub={ugPl(K.sessions || 0, 'session', 'sessions')} />
-        <Kpi color="navy" label="Page opens" value={fl('opens', fmtN(K.opens || 0))} sub={`${fmtN(pages.filter(p => p.opens).length)} of 14 pages used`} />
-        <Kpi color="teal" label="Time on pages" value={fl('ms', ugDur(K.ms))} sub={`Avg session ${ugDur(K.avg_session_ms)}`} />
-        <Kpi color="sky" label="Clicks" value={fl('clicks', fmtN(K.clicks || 0))} sub={ugPl(K.filters || 0, 'filter change', 'filter changes')} />
-        <Kpi color="amber" label="Chatbot picks" value={fl('chat', fmtN(K.chat || 0))} sub="Tiles and questions" />
+        <Kpi color="blue" label="Active users" value={!data && state !== 'error' ? '…' : fl('users', fmtN(K.users || 0))} sub={ugPl(K.sessions || 0, 'session', 'sessions')} />
+        <Kpi color="navy" label="Page opens" value={!data && state !== 'error' ? '…' : fl('opens', fmtN(K.opens || 0))} sub={`${fmtN(pages.filter(p => p.opens).length)} of 14 pages used`} />
+        <Kpi color="teal" label="Time on pages" value={!data && state !== 'error' ? '…' : fl('ms', ugDur(K.ms))} sub={`Avg session ${ugDur(K.avg_session_ms)}`} />
+        <Kpi color="sky" label="Clicks" value={!data && state !== 'error' ? '…' : fl('clicks', fmtN(K.clicks || 0))} sub={ugPl(K.filters || 0, 'filter change', 'filter changes')} />
+        <Kpi color="amber" label="Chatbot picks" value={!data && state !== 'error' ? '…' : fl('chat', fmtN(K.chat || 0))} sub="Tiles and questions" />
       </div>
       <div className="charts-row">
         <Panel title="Section Heatmap" subtitle="Each page split into three: n.1 top · n.2 middle · n.3 bottom third of the full page" height={690} className="fin-fixed ug-panel ug-heat-panel" style={{ flex: 1 }}
           tableHeaders={['Section', 'Page', 'Part', 'Time', 'Reach', 'Clicks']} tableRows={heatRows}
           controls={<div className="ug-seg">{UG_METRICS.map(([k, l]) => <button key={k} className={metric === k ? 'on' : ''} onClick={() => setMetric(k)}>{l}</button>)}</div>}>
-          {!has && state === 'ready' ? <div className="ug-empty"><b>No activity in this period yet</b>Usage appears here as soon as pages are opened.</div> : (
+          {!has && data && state === 'ready' ? <div className="ug-empty"><b>No activity in this period yet</b>Usage appears here as soon as pages are opened.</div> : (
             <div className="ug-heat-wrap">
               <div className="ug-heat">
                 <div className="ug-h l">Page</div><div className="ug-h">Top · n.1</div><div className="ug-h">Middle · n.2</div><div className="ug-h">Bottom · n.3</div><div className="ug-h tot">Page total</div>
@@ -4953,7 +4978,7 @@ function Usage() {
             rows={(D.recent || []).map(r => [ugIST(r.at), r.name, `${r.page_no} · ${pageLabel(r.page_no)}`, r.device || '—', ugDur(r.ms), r.deepest ? `${r.page_no}.${r.deepest}` : '—'])} />
         </Panel>
       </div>
-      <AdvancedUsage range={range} user={user} nonce={nonce} Panel={Panel} pageLabel={pageLabel} liveData={DASH} users={D.users || []} />
+      <AdvancedUsage key={queryKey} range={range} selectedDate={selectedDate} user={user} nonce={nonce} Panel={Panel} pageLabel={pageLabel} liveData={DASH} users={D.users || []} />
     </div>
   );
 }

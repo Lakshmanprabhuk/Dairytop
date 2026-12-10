@@ -1,3 +1,4 @@
+import { rankProductQuantity } from './utils/topProducts.js';
 import { measure } from './utils/telemetry.js';
 import AdvancedUsage from './AdvancedUsage.jsx';
 /* ════════════════════════════════════════════════════════════════════════
@@ -3122,21 +3123,25 @@ function timeSeries(f, L, grain) {
 }
 
 /* Horizontal bar ranking (used by many pages) */
-function hbarOpt(rows, { color, colors, fmtV = fmtFull, cmp, labelW, sel, fitLabels = false, axisRoom = false } = {}) {
-  const mob = isMobileViewport();
+function hbarOpt(rows, { color, colors, fmtV = fmtFull, cmp, labelW, sel, signed = false, fitLabels = false, axisRoom = false } = {}) {
+  const mob = isMobileViewport(), quantityGutter = mob ? 114 : 174;
   const fitGutter = mob ? 108 : 150;
   return withDataZoom({
     tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', axisPointer: { type: 'shadow' }, formatter: p => {
       const r = rows[p[0].dataIndex], gg = r.g !== undefined ? r.g : growth(r.v, r.c); return `<strong>${r.full || r.n}</strong><br/>${fmtV(r.v)}${r.c != null ? `<br/><span style="opacity:.75">Comparison: ${fmtV(r.c)} (${gg == null ? '—' : (gg >= 0 ? '+' : '') + gg.toFixed(1).replace('.', ',') + '%'} on comparable months)</span>` : ''}${r.extra ? '<br/>' + r.extra : ''}`;
     } },
+    // Fix the label gutter before laying out signed bars so the first rendered
+    // bars and the final axis share the same zero coordinate.
     grid: axisRoom ? { left: mob ? 108 : 132, right: '7%', bottom: 48, top: 14, outerBoundsMode: 'none' }
+      : signed
+      ? { left: quantityGutter, right: '6%', bottom: 28, top: '3%', outerBoundsMode: 'none' }
       : fitLabels ? { left: fitGutter, right: '7%', bottom: 32, top: 8, outerBoundsMode: 'none' }
       : { left: '2%', right: '6%', bottom: '8%', top: '3%', containLabel: true },
-    xAxis: { type: 'value', min: 0, splitNumber: mob ? 4 : 5, axisLabel: { ...AX, formatter: v => fmtV === fmtFull ? fmt(v) : fmtV(v), hideOverlap: true }, splitLine: SPLIT },
-    yAxis: { type: 'category', data: rows.map(r => !fitLabels && (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, ...(fitLabels ? { width: fitGutter - 18, overflow: 'truncate' } : {}), interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
+    xAxis: { type: 'value', ...(signed ? { startValue: 0 } : { min: 0 }), splitNumber: mob ? 4 : 5, axisLabel: { ...AX, formatter: v => fmtV === fmtFull ? fmt(v) : fmtV(v), hideOverlap: true }, splitLine: SPLIT },
+    yAxis: { type: 'category', ...(signed ? { axisLine: { onZero: false } } : {}), data: rows.map(r => !signed && !fitLabels && (r.n || '').length > (labelW || 22) ? r.n.slice(0, labelW || 22) + '…' : r.n), axisLabel: { ...AX, ...(signed ? { width: quantityGutter - 18, overflow: 'truncate' } : {}), ...(fitLabels ? { width: fitGutter - 18, overflow: 'truncate' } : {}), interval: rows.length <= 12 ? 0 : 'auto' }, inverse: true },
     series: [
-      { type: 'bar', data: rows.map((r, i) => ({ value: r.v, itemStyle: { color: (colors ? colors[i] : color || PALETTE[i % PALETTE.length]) + (sel && sel !== r.n ? '44' : ''), borderRadius: [0, 3, 3, 0] } })), barMaxWidth: 18, z: 2 },
-      ...(cmp ? [{ type: 'scatter', symbol: 'rect', symbolSize: [3, 14], data: rows.map((r, i) => [r.c, i]), itemStyle: { color: '#1F3741' }, z: 3, tooltip: { show: false } }] : []),
+      { type: 'bar', data: rows.map((r, i) => ({ value: r.v, itemStyle: { color: (colors ? colors[i] : color || PALETTE[i % PALETTE.length]) + (sel && sel !== r.n ? '44' : ''), borderRadius: signed && r.v < 0 ? [3, 0, 0, 3] : [0, 3, 3, 0] } })), barMaxWidth: 18, z: 2 },
+      ...(cmp ? [{ type: 'scatter', symbol: 'rect', symbolSize: [3, 14], data: rows.map((r, i) => signed && r.c == null ? ['-', i] : [r.c, i]), itemStyle: { color: '#1F3741' }, z: 3, tooltip: { show: false } }] : []),
     ],
   }, 'y');
 }
@@ -3638,10 +3643,11 @@ function SalesReps({ f, highlightQuery }) {
   const [vmSalesman, setVmSalesman] = useState('All');
   const vm = useMemo(() => {
     const ri = vmSalesman === 'All' ? null : X.repIdx.get(vmSalesman), dp = dimPred(f);
-    const ix = pick(P.cur, i => dp(i) && (ri == null || X.facts.v[i] === ri) && (X.facts.G[i] === 0 || X.facts.G[i] === 1));
+    const ix = pick(P.cur, i => dp(i) && (ri == null || X.facts.v[i] === ri)
+      && (!excludeJohan || !isJohan(repName(i))) && (X.facts.G[i] === 0 || X.facts.G[i] === 1));
     const a = aggregate(ix, i => X.facts.m[i] + '|' + X.facts.G[i]);
     return P.cur.map(c => ({ month: X.mLabel[c.m], mp: a.get(c.m + '|0') || { rev: 0, kg: 0 }, fd: a.get(c.m + '|1') || { rev: 0, kg: 0 } }));
-  }, [f, P, vmSalesman]);
+  }, [f, P, vmSalesman, excludeJohan]);
   const vmRevenueStep = 600_000;
   const vmRevenue = vm.flatMap(r => [r.mp.rev, r.fd.rev]);
   const vmRevenueMin = Math.floor(Math.min(0, ...vmRevenue) / vmRevenueStep) * vmRevenueStep;
@@ -3713,7 +3719,11 @@ function SalesReps({ f, highlightQuery }) {
       <div className="sales-rep-kpi-toolbar">
         <KpiNote extra={ordersCoverage(P.cur)} />
         <button type="button" className="cmp-toggle sales-rep-exclude" aria-pressed={excludeJohan} title={excludeJohan ? 'Include Johan again' : undefined}
-          onClick={() => setExcludeJohan(v => !v)}>
+          onClick={() => {
+            setExcludeJohan(v => !v);
+            if (selRep && isJohan(selRep)) setSelRep(null);
+            if (!excludeJohan && isJohan(vmSalesman)) setVmSalesman('All');
+          }}>
           <span className="sales-rep-exclude-icon" aria-hidden="true">
             <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.65" strokeLinecap="round" strokeLinejoin="round">
               {excludeJohan ? <path d="m4.5 10 3.5 3.6L15.5 6" /> : <><circle cx="10" cy="10" r="6.4" /><path d="m5.5 5.5 9 9" /></>}
@@ -3825,26 +3835,48 @@ function Customers({ f, highlightQuery }) {
 /* Product Analysis */
 function Products({ f, highlightQuery }) {
   const K = useSales(f), P = K.P, proof = useProof();
-  const prods = useMemo(() => {
+  const productRows = useMemo(() => {
     const a = aggregate(K.cur, i => X.facts.p[i]), b = aggregate(K.cmp, i => X.facts.p[i]), s = aggregate(K.curC, i => X.facts.p[i]);
     return [...a.values()].map(x => {
       const cat = X.products[x.k][1];
       return { p: x.k, n: X.products[x.k][0], cat: cat >= 0 ? X.categories[cat][0] : '—', grp: cat >= 0 ? GROUPS[X.gOfCat[cat]] : 'Other', rev: x.rev, c: K.cmp ? (b.get(x.k)?.rev || 0) : null, g: K.cmp ? growth(s.get(x.k)?.rev || 0, b.get(x.k)?.rev || 0) : null, kg: x.kg, pcs: x.pcs, byKg: X.kgProd.has(x.k), days: x.days.size, buyers: x.cust.size };
-    }).filter(x => x.rev !== 0).sort((p, q) => q.rev - p.rev);
+    });
   }, [K]);
+  const prodsById = useMemo(() => new Map(productRows.map(row => [row.p, row])), [productRows]);
+  const prods = useMemo(() => productRows.filter(x => x.rev !== 0).sort((p, q) => q.rev - p.rev), [productRows]);
   const totalRev = prods.reduce((s, p) => s + p.rev, 0);
   const top5Rev = prods.slice(0, 5).reduce((s, p) => s + p.rev, 0);
   const [sel, setSel] = useState(null);
   const [count, setCount] = useState(15);
   const [dCount, setDCount] = useState(10);
-  const items = prods.slice(0, highlightQuery ? prods.length : count), dItems = prods.slice(0, dCount);
+  const [rankBy, setRankBy] = useState('r');
+  const isQuantity = rankBy !== 'r';
+  const quantityRows = useMemo(() => rankBy === 'r' ? [] :
+    rankProductQuantity(X.facts, K.cur, K.cmp, K.curC, rankBy, X.qScale), [K, rankBy]);
+  const ranked = isQuantity ? quantityRows.map(q => ({ ...prodsById.get(q.p), ...q })) : prods;
+  const items = ranked.slice(0, highlightQuery ? ranked.length : count), dItems = prods.slice(0, dCount);
   const qtyTxt = d => d.byKg ? fmtNum(d.kg / 1000) + ' t' : fmtN(d.pcs) + ' pcs';
-  const barOpt = hbarOpt(items.map(d => ({ n: d.n, v: d.rev, c: d.c, g: d.g, extra: `${d.cat} · ${qtyTxt(d)}` })), { cmp: !!K.cmp, sel });
+  const formatRank = rankBy === 'k'
+    ? value => (value / 1000).toLocaleString(EU, { maximumFractionDigits: 3 }) + ' t'
+    : rankBy === 'q' ? value => value.toLocaleString(EU, { maximumFractionDigits: 6 }) + ' pcs' : fmtFull;
+  const quantityGrowth = d => d.comparableCurrent == null || d.comparison == null ? null : growth(d.comparableCurrent, d.comparison);
+  const hasComparison = isQuantity ? items.some(d => d.comparison != null) : !!K.cmp;
+  const barOpt = hbarOpt(items.map(d => isQuantity
+    ? { n: d.n, v: d.value, c: d.comparison, g: quantityGrowth(d), extra: d.cat }
+    : { n: d.n, v: d.rev, c: d.c, g: d.g, extra: `${d.cat} · ${qtyTxt(d)}` }),
+    { cmp: hasComparison, fmtV: formatRank, sel, signed: isQuantity });
   const share = d => totalRev ? (d.rev / totalRev * 100).toFixed(1).replace('.', ',') + '%' : '—';
   const head = ['#', 'Product', 'Category', 'Revenue', ...(K.cmp ? ['Comparison', 'Change'] : []), 'Quantity', 'Buyers', 'Order days', 'Share'];
   const row = (d, i) => [i + 1, d.n, d.cat, fmtFull(d.rev), ...(K.cmp ? [fmtFull(d.c), pctTxt(d.g)] : []), qtyTxt(d), fmtN(d.buyers), d.days ? fmtN(d.days) : '—', share(d)];
+  const quantityHead = ['#', 'Product', 'Category', rankBy === 'k' ? 'Quantity (tonnes)' : 'Quantity (pieces)', ...(K.cmp ? ['Comparison', 'Change'] : []), 'Revenue'];
+  const quantityRow = (d, i) => [i + 1, d.n, d.cat, formatRank(d.value), ...(K.cmp ? [d.comparison == null ? '—' : formatRank(d.comparison), pctTxt(quantityGrowth(d))] : []), fmtFull(d.rev)];
+  const rankControls = <div className="view-tog" role="group" aria-label="Rank Top Products by">
+    {[['r', 'Revenue'], ['k', 'Tonnes'], ['q', 'Pieces']].map(([key, label]) =>
+      <button key={key} type="button" className={`vt-btn${rankBy === key ? ' active' : ''}`} aria-pressed={rankBy === key}
+        onClick={() => { setRankBy(key); setCount(15); setSel(null); }}>{label}</button>)}
+  </div>;
   const insight = prods.length ? `Top product: ${prods[0].n}${totalRev > 0 ? ` (${(prods[0].rev / totalRev * 100).toFixed(0)}% of revenue)` : ''} · Top 5 lines make up ${totalRev > 0 ? (top5Rev / totalRev * 100).toFixed(0) : 0}% of total` : null;
-  const card = d => proof({ title: d.n, def: `${d.cat} · ${d.grp} · ${qtyTxt(d)} sold in the period`, f, extra: i => X.facts.p[i] === d.p, dims: ['customer', 'verkoper', 'month', 'market'], col: d.byKg ? 'r' : 'r' });
+  const card = (d, metric = 'r') => proof({ title: d.n, def: `${d.cat} · ${d.grp} · ${metric === 'r' ? qtyTxt(d) : formatRank(d.value)} sold in the period`, f, extra: i => X.facts.p[i] === d.p, dims: ['customer', 'verkoper', 'month', 'market'], col: metric });
   const donut = donutOpt(dItems.map(d => ({ n: d.n.length > 16 ? d.n.slice(0, 16) + '…' : d.n, full: d.n, v: d.rev })), { sel: sel ? (sel.length > 16 ? sel.slice(0, 16) + '…' : sel) : null });
 
   const rankingHeight = Math.max(660, Math.min(items.length, 30) * 27 + 180);
@@ -3861,10 +3893,15 @@ function Products({ f, highlightQuery }) {
       </div>
       <div className="charts-row product-ranking-row">
         <div className="charts-col" style={{ flex: 2 }}>
-          <Panel title="Top Products by Revenue" subtitle={`${P.label}${K.cmp ? ' · tick = comparison' : ''} · click a bar to isolate, table row for detail`} height={rankingHeight} className="product-roomy" tableHeaders={head} tableRows={items.map(row)} defaultView={highlightQuery ? 'table' : 'chart'} searchableTable tableInitialQuery={highlightQuery} insight={insight} onRowClick={i => card(items[i])}>
+          <Panel title={`Top Products by ${rankBy === 'k' ? 'Tonnes' : rankBy === 'q' ? 'Pieces' : 'Revenue'}`}
+            subtitle={`${P.label}${isQuantity ? ' · Net invoiced quantity' : ''}${hasComparison ? ' · tick = comparison' : ''} · click a bar to isolate, table row for detail`}
+            controls={rankControls} height={rankingHeight} className="product-roomy" tableHeaders={isQuantity ? quantityHead : head} tableRows={items.map(isQuantity ? quantityRow : row)}
+            defaultView={highlightQuery ? 'table' : 'chart'} searchableTable tableInitialQuery={highlightQuery}
+            insight={isQuantity ? (items.length ? `Top product: ${items[0].n} · ${rankBy === 'k' ? (items[0].value / 1000).toLocaleString(EU, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' t' : formatRank(items[0].value)}` : 'No net quantities in this unit for the selected filters.') : insight}
+            onRowClick={i => { const d = items[i]; if (d) card(d, rankBy); }}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
               <div style={{ flex: 1, minHeight: 0 }}><EC option={barOpt} onEvents={{ click: p => { const d = items[p.dataIndex]; if (d) setSel(sel === d.n ? null : d.n); } }} /></div>
-              <Pager count={count} total={prods.length} step={15} setCount={setCount} />
+              <Pager count={count} total={ranked.length} step={15} setCount={setCount} />
             </div>
           </Panel>
         </div>

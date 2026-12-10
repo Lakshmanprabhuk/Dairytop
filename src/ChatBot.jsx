@@ -1,3 +1,4 @@
+import { dashboardTypography } from './utils/dashboardTypography.js';
 import { measure } from './utils/telemetry.js';
 import { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import { createPortal } from "react-dom";
@@ -924,7 +925,7 @@ export default function ChatBot({ userName, liveData, uiLang } = {}) {
   // ── Render ────────────────────────────────────────────────────────────────
   return createPortal(
     <>
-      <style>{chatCss}</style>
+      <style>{dashboardTypography(chatCss)}</style>
 
       {/* Moo puffs */}
       {!open && showMoo && (

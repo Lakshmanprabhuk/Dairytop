@@ -5401,6 +5401,10 @@ body{font-weight:450}
 .kpi-strip>.kpi-card>.kpi-val{grid-row:2;align-self:center;word-break:normal;overflow-wrap:anywhere;}
 .kpi-strip>.kpi-card>.kpi-chg{grid-row:3;align-self:end;margin:0;min-width:0;overflow-wrap:anywhere;}
 .kpi-strip>.kpi-card>.kpi-chg>*{min-width:0;}
+/* Approved Overview description typography; desktop only. */
+@media screen and (min-width:901px){
+  .page-area .ov-kpis>.kpi-card>.kpi-chg{font-size:12px !important;font-weight:650 !important;}
+}
 @media screen and (min-width:901px){
   .page-area .kpi-strip{
     --kpi-columns:1;

@@ -10,8 +10,10 @@ Optional files in static_data/ (all validated, all optional):
   product_lines.csv  line,product_id,action           curate a product line (include|exclude)
   targets.csv        verkoper,month,line,tonnes,pieces,revenue_eur   targets per verkoper
 
---upload-supabase sends dash.json to the private Supabase bucket the dashboard reads
-(needs SUPABASE_URL and SUPABASE_SECRET_KEY; bucket/object via SUPABASE_BUCKET / SUPABASE_OBJECT).
+The existing --upload-supabase invocation uses Access for current orders and
+regular Microfas tables for the ledger, booked turnover and purchase rates.
+Access-order inputs must pass validation before publishing. For a local replay,
+use --order-source access with a dated ZIP; local runs default to regular.
 
 Every run validates its own output and stops before writing if a total does not tally.
 Requires openpyxl; Drive mode also requires google-auth and google-api-python-client.
@@ -118,7 +120,192 @@ LABEL_MAP = {
     ("verkoper", "Orsi Hongarije"): "Judit Hongarije",
 }
 
-def build(archive, portals):
+def source_ref(value):
+    key = str(value).strip() if value is not None else ""
+    return "" if key.upper() in {"", "NULL", "0"} else key
+
+
+def source_day(value):
+    raw = source_ref(value)
+    if not raw:
+        return None
+    return date.fromisoformat(raw.split("T", 1)[0].split(" ", 1)[0]).isoformat()
+
+
+def source_number(value):
+    if value is None or str(value).strip().upper() in {"", "NULL"}:
+        return None
+    return Decimal(str(value).strip().replace(",", "."))
+
+
+def regular_purchase_prices(tables, art, units, quality):
+    headers = {r["id"]: r for r in tables["art_prijslijst"] if re.search(r"\binkoop\w*", r["naam"] or "", re.I)}
+    picks = defaultdict(list)
+    for row in tables["art_prijslijst_regel"]:
+        header = headers.get(row["id_art_prijslijst"])
+        if not header:
+            continue
+        product = art.get(row["id_art"])
+        explicit = source_ref(row["id_art_prijskode"])
+        unit = units.get(explicit) if explicit else units.get((product or {}).get("id_art_prijskode__ink"))
+        factor = number(unit["factor"]) if explicit and unit else Decimal(1)
+        name = (unit or {}).get("naam", "").lower()
+        starts, ends = source_day(row["datum"]), source_day(header["einddatum"])
+        value = source_number(row["prijs_excl"])
+        if not product or name not in {"kg", "stuk"} or value is None or value <= 0 or not starts or factor <= 0 or (ends and starts > ends):
+            quality["purchasePricesWithUnresolvedFields"].append(row["id"])
+            continue
+        picks[product["id"], starts].append(dict(product=product["id"], unit="kg" if name=="kg" else "piece",
+            validFrom=starts, validThrough=ends, purchasePricePerUnit=value/factor, listId=header["id"], sourceLineId=row["id"]))
+    conflicts = {product for (product, _), rows in picks.items()
+                 if len({(x["unit"], x["validThrough"], x["purchasePricePerUnit"]) for x in rows}) != 1}
+    for product in sorted(conflicts):
+        quality["purchasePricesWithConflictingEffectiveDate"].append(product)
+    return [rows[0] for (product, _), rows in sorted(picks.items()) if product not in conflicts]
+
+
+def purchase_rate_at(history, day):
+    # Latest effective quote is authoritative; don't revive older quotes after it expires.
+    row = max((r for r in history if r["validFrom"] <= day), key=lambda r:r["validFrom"], default=None)
+    return row if row and (not row["validThrough"] or day <= row["validThrough"]) else None
+
+
+def conversion_index(rows, allow=lambda row: True):
+    result = defaultdict(list)
+    for row in rows:
+        code = source_ref(row.get("conv_id"))
+        if code and allow(row):
+            result[code].append(row)
+    return result
+
+
+def unique_lookup(mapping, key):
+    matches = mapping.get(source_ref(key), ())
+    return matches[0] if len(matches) == 1 else None
+
+
+def require_access_columns(rows, keys, name):
+    if not rows or not set(keys.split()) <= set(rows[0]) or None in rows[0]:
+        raise ValueError(f"Empty or incompatible Access table: {name}")
+
+
+def access_orders(access, regular_orders, regular_lines, customer_codes, product_codes,
+                  unit_codes, category, seller, snapshot, cutoff, invoice_customers, quality, billed_numbers):
+    """Current orders come only from Access; regular rows remain as non-current history."""
+    headers = access["tabel_ord_order"]
+    lines = access["tabel_ord_order_regel"]
+    require_access_columns(headers, "ID Order ID_AFN_fak ID_AFN_los Besdd Afldd Aflddtm Status", "ORD_Order")
+    require_access_columns(lines, "ID ID_ORD_Order Volgnr ID_ART ID_ART_Prijskode AantalB AantalG Prijs", "ORD_Order_Regel")
+    legacy = defaultdict(list)
+    for row in regular_orders:
+        legacy[row["order"]].append(row)
+    header_ids = Counter(source_ref(r["ID"]) for r in headers)
+    order_numbers = Counter(source_ref(r["Order"]) for r in headers)
+    by_parent = defaultdict(list)
+    for line in lines:
+        parent = source_ref(line["ID_ORD_Order"])
+        if not parent or header_ids[parent] != 1:
+            quality["accessOrderLinesWithoutUniqueParent"].append(source_ref(line["ID"]))
+        else:
+            by_parent[parent].append(line)
+    current, converted, replaced = [], [], set()
+    discounts = ("Algkort", "Betkort", "Beskort", "Afnkort", "Indkort", "Lidkort", "Srtkort", "Kaskort")
+    for row in headers:
+        hid, order = source_ref(row["ID"]), source_ref(row["Order"])
+        ident = order or hid
+        if not hid or not order or header_ids[hid] != 1 or order_numbers[order] != 1:
+            quality["accessOrdersWithAmbiguousKey"].append(ident)
+            continue
+        bill = unique_lookup(customer_codes, row["ID_AFN_fak"])
+        previous = legacy.get(order, ())
+        if bill is None or len(previous) > 1 or (previous and
+                (previous[0]["type"] != "sales" or previous[0]["customer"] != bill["id"])):
+            quality["accessOrdersWithUnresolvedBillingCustomer"].append(order)
+            continue
+        customer = bill["id"]
+        ship = unique_lookup(customer_codes, row["ID_AFN_los"])
+        if not ship:
+            quality["accessOrdersWithUnresolvedDeliveryCustomer"].append(order)
+        due = source_day(row["Aflddtm"]) or source_day(row["Afldd"])
+        invoice = (order, customer) in invoice_customers
+        source_lines = by_parent[hid]
+        line_ids = Counter(source_ref(l["ID"]) for l in source_lines)
+        complete, remaining = ship is not None, False
+        built = []
+        for item in source_lines:
+            lid = source_ref(item["ID"])
+            p = unique_lookup(product_codes, item["ID_ART"])
+            unit = unique_lookup(unit_codes, item["ID_ART_Prijskode"])
+            ordered, delivered = source_number(item["AantalB"]), source_number(item["AantalG"])
+            if not lid or line_ids[lid] != 1 or p is None or unit is None or ordered is None or delivered is None:
+                complete = False
+                quality["accessOrderLinesWithUnresolvedFields"].append(f"{order}/{lid}")
+                continue
+            remaining |= ordered > delivered
+            base, factor = source_number(item["Prijs"]), number(unit["factor"])
+            # Zero-priced/text rows do not establish an order value. Do not invent extra
+            # charges or discount amounts that are not represented in the observed export.
+            priced = base not in (None, 0) and factor > 0
+            net = (base - sum(source_number(item.get(k)) or 0 for k in discounts))/factor if priced else 0
+            cents = lambda quantity: int((quantity * net * 100).quantize(Decimal(1), rounding=ROUND_HALF_UP))
+            if not priced and ordered:
+                quality["accessOrderLinesWithoutPrice"].append(f"{order}/{lid}")
+            built.append(dict(lineId=f"access:{hid}:{lid}", product=p["id"], category=category(p["id"]),
+                              unit=unit["naam"], sourceSequence=item["Volgnr"], orderedMicroQuantity=scaled(ordered, 1000000),
+                              deliveryMicroQuantity=scaled(delivered, 1000000), priced=priced,
+                              orderedValueCents=cents(ordered), deliveredValueCents=cents(delivered)))
+        # An order can already carry AantalG before its scheduled delivery. Report the
+        # source quantity, but do not label that order delivered without confirming the event.
+        dated_ahead = not due or due > cutoff
+        invoice_conflict = not invoice and order in billed_numbers
+        if invoice_conflict:
+            quality["orderInvoiceCustomerMismatch"].append(order)
+        stage = ("invoiced" if invoice else "invoiceLinkUnverified" if invoice_conflict else "noLines" if not source_lines else
+                 "deliveryUnverified" if not complete or (not remaining and dated_ahead) else
+                 "toDeliver" if remaining else "deliveredNotInvoiced")
+        if stage == "deliveryUnverified":
+            quality["accessOrdersWithUnverifiedDelivery"].append(order)
+        header = dict(**period(source_day(row["Besdd"])), id=f"access:{hid}", order=order,
+                      customer=customer, deliveryCustomer=ship["id"] if ship else None, verkoper=seller(customer), type="sales", source="Access",
+                      status=f"Access status {source_ref(row['Status']) or row['Status'] or 'unknown'}",
+                      openByStatus=not invoice, due=due, lineCount=len(source_lines),
+                      schedule="unknown" if not due else "past" if due < snapshot else "today" if due == snapshot else "future",
+                      invoiced=invoice, fullyDelivered=stage == "deliveredNotInvoiced" or
+                      (invoice and complete and bool(source_lines) and not remaining), stage=stage)
+        current.append(header)
+        converted.extend(dict(**header, **line) for line in built)
+        replaced.add(order)
+    # Avoid duplicating live orders from both sources. A missing order in a rolling
+    # export is unknown unless an independently matched invoice exists.
+    historical = []
+    for row in regular_orders:
+        if row["order"] in replaced:
+            continue
+        invoiced = (row["order"], row["customer"]) in invoice_customers
+        if row["type"] == "sales" and not invoiced:
+            quality["regularOrdersMissingFromAccessWithoutInvoice"].append(row["order"])
+        historical.append(dict(row, source="regular-history", openByStatus=False, invoiced=invoiced,
+                               stage="invoiced" if invoiced else "notInCurrentExport"))
+    history_by_id = {r["id"]: r for r in historical}
+    historical_lines = [dict(line, openByStatus=False, source="regular-history",
+                             invoiced=history_by_id[line["id"]]["invoiced"], stage=history_by_id[line["id"]]["stage"])
+                        for line in regular_lines if line["id"] in history_by_id]
+    return current + historical, converted + historical_lines
+
+
+ACCESS_ORDER_TABLES = frozenset(("tabel_ord_order", "tabel_ord_order_regel"))
+ACCESS_ORDER_ERRORS = (
+    "accessOrderLinesWithoutUniqueParent",
+    "accessOrdersWithAmbiguousKey",
+    "accessOrdersWithUnresolvedBillingCustomer",
+    "accessOrdersWithUnresolvedDeliveryCustomer",
+    "accessOrderLinesWithUnresolvedFields",
+)
+
+
+def build(archive, portals, order_source="regular"):
+    if order_source not in {"regular", "access"}:
+        raise ValueError("Unsupported current order source")
     from openpyxl import load_workbook
     start = os.getenv("AR_START", START)
     date.fromisoformat(start)
@@ -132,7 +319,7 @@ def build(archive, portals):
                     raise ValueError(f"Conflicting label mapping {key}")
                 label_map[key] = row["mapped_label"]
     quality = defaultdict(list)
-    tables, inventory = {}, []
+    tables, inventory, access = {}, [], {}
     with zipfile.ZipFile(archive) as z:
         for name in z.namelist():
             if not name.lower().endswith(".csv"):
@@ -144,6 +331,20 @@ def build(archive, portals):
                 reader = csv.DictReader(stream)
                 tables[key] = [{k: None if v in EMPTY else v for k,v in r.items()} for r in reader]
                 inventory.append(dict(table=key, rows=len(tables[key]), columns=reader.fieldnames))
+                key_folded = key.casefold()
+                if order_source == "access" and key_folded in ACCESS_ORDER_TABLES and any(
+                        part.casefold() == "access" for part in Path(name).parts[:-1]):
+                    if key_folded in access:
+                        raise ValueError("Duplicate Access order table: " + key_folded)
+                    access[key_folded] = tables[key]
+    if order_source == "access":
+        if access.keys() != ACCESS_ORDER_TABLES:
+            raise ValueError("Access order source incomplete; missing: " + ", ".join(sorted(ACCESS_ORDER_TABLES - access.keys())))
+        customer_roles={r["id_rel"] for r in tables["rel_k_gen_rel_soort"] if r["id_gen_rel_soort"]=="100"}
+        customer_codes=conversion_index(tables["rel"], lambda r:r["id"] in customer_roles)
+        product_codes=conversion_index(tables["art"])
+        unit_codes=conversion_index(tables["art_prijskode"])
+
     def index(table, field="id"):
         return {r[field]: r for r in tables[table]}
     art, rel = index("art"), index("rel")
@@ -213,8 +414,10 @@ def build(archive, portals):
     # Postings can be dated ahead (e.g. a correction dated month-end). The data can only run
     # through the day before the export was taken, so later dates must not move the cut-off.
     extract_day=re.search(r"\d{4}-\d\d-\d\d",Path(archive).name)
-    if extract_day:
-        cutoff=min(cutoff,str(date.fromisoformat(extract_day.group())-timedelta(days=1)))
+    if not extract_day:
+        raise ValueError("The ZIP filename must include the export date (YYYY-MM-DD)")
+    cutoff=min(cutoff,str(date.fromisoformat(extract_day.group())-timedelta(days=1)))
+    future_debtor_keys=set(); booked_issuer=defaultdict(set)
     for r in tables["fin_boeking"]:
         dt,customer,inv=r["datum"],r["id_rel"],r["factuur_nr"]
         journal=journals[r["id_fin_dagboek"]]["naam"]
@@ -223,6 +426,12 @@ def build(archive, portals):
                            accountId=r["id_fin_grbrek"],role=kind,customer=customer,invoice=inv,postingCents=cents))
         if kind!="10": continue
         key=(customer,inv,r["id_alg_valuta"])
+        if journal=="Fakturering": booked_issuer[inv].add(customer)
+        if dt > cutoff:
+            quality["futureDebtorPostingsExcluded"].append(r["id"])
+            if journal=="Fakturering":
+                future_debtor_keys.add(key)
+            continue
         if r.get("id_gen_fin_boeking_status")=="0":
             open_items[key]+=cents; open_last[key]=max(open_last.get(key,""),dt)
         if journal=="Fakturering" and dt<start: pre_start_invoices.add(key)
@@ -238,13 +447,13 @@ def build(archive, portals):
     for r in tables["fin_boeking"]:
         if journals[r["id_fin_dagboek"]]["naam"]!="Fakturering" or r["id_gen_fin_boeking_type"]!="0": continue
         name=accounts[r["id_fin_grbrek"]]["naam"].lower()
-        if r["datum"]>=start:
+        if start<=r["datum"]<=cutoff:
             slot=0 if name.startswith(("omzet ","doorberekende kosten")) else 1 if VAT_ACCOUNT.search(name) else 2 if name.startswith("tegenrekening") else 3
             bridge[r["factuur_nr"]][slot]-=scaled(r["bedrag"],100)
         if not name.startswith(("omzet ","doorberekende kosten")): continue
         dt=r["datum"]
         if dt[:7] in covered: raise ValueError("Overlapping portal and Microfas sales month "+dt[:7])
-        cs=issuer[r["factuur_nr"]]; c=next(iter(cs)) if len(cs)==1 else None
+        cs=booked_issuer[r["factuur_nr"]]; c=next(iter(cs)) if len(cs)==1 else None
         sales.append(dict(**period(dt),**dims(r["id_art"],c),source="ledger",invoice=r["factuur_nr"],
                           revenueCents=-scaled(r["bedrag"],100),kg=0,microPieces=0))
     deliveries=[]
@@ -284,14 +493,16 @@ def build(archive, portals):
         balance=open_items.get((c,i,currency),0)   # ledger open-item status, not our own matching
         payment_days = [v[0] for v in changes if v[1]<0 and v[2] not in {"Correctieboek"}]
         first_payment = min(payment_days, default=None)
-        days=terms.get(c,{}).get("betterm")
-        due=date.fromisoformat(dt)+timedelta(days=int(days)) if days not in EMPTY else None
+        raw=str(terms.get(c,{}).get("betterm") or "").strip()
+        days=int(raw) if raw.isdigit() and int(raw)<=365 else None
+        basis="estimatedCurrentTerms" if days is not None else "unknown"
+        due=date.fromisoformat(dt)+timedelta(days=days) if days is not None else None
         age=(date.fromisoformat(cutoff)-due).days if due else None
         rv,vat,off,oth=bridge[i] if len(issuer[i])==1 else (None,)*4
         receivables.append(dict(**period(dt),customer=c,invoice=i,currency=currency,grossCents=gross,
             netRevenueCents=rv,vatCents=vat,vatOffsetCents=off,otherInvoiceLineCents=oth,
             firstPaymentDay=first_payment,daysToPay=(date.fromisoformat(first_payment)-date.fromisoformat(dt)).days if first_payment else None,
-            overpaid=gross>0 and balance<0,appliedCents=balance-gross,balanceCents=balance,estimatedDue=str(due) if due else None,
+            overpaid=gross>0 and balance<0,appliedCents=balance-gross,balanceCents=balance,estimatedDue=str(due) if due else None, dueDateBasis=basis,
             ageing="Credit" if balance<0 else "Settled" if balance==0 else "Unknown" if age is None else
             "Current" if age<=0 else "1–30" if age<=30 else "31–60" if age<=60 else "61–90" if age<=90 else "91+"))
     orderFacts=[]; orderLines=[]; status=index("ord_status"); extensions=index("ord_order_verkoop","id_ord_order")
@@ -318,14 +529,36 @@ def build(archive, portals):
             priced=number(r["prijs"])!=0,orderedValueCents=value(r["bestel_aantal"]),deliveredValueCents=value(r["lever_aantal"])))
     # Order stage: an order still "open" by status may already be on an invoice (status not closed),
     # or be delivered and waiting for invoicing. Only "toDeliver" is real outstanding delivery work.
-    invoiced_orders={str(d["order"]) for d in deliveries if d["order"] and d["invoice"]}
+    invoice_customers={(d["order"], d["customer"]) for d in deliveries
+                       if d["order"] and d["invoice"] and d["customer"] and d["day"]<=cutoff}
+    billed_numbers={order for order,_ in invoice_customers}
     remaining=defaultdict(int)
     for l in orderLines:
         remaining[l["id"]]+=max(0,l["orderedMicroQuantity"]-l["deliveryMicroQuantity"])
     for o in orderFacts:
-        o["invoiced"]=str(o["order"]) in invoiced_orders
+        o["invoiced"]=(o["order"],o["customer"]) in invoice_customers
         o["fullyDelivered"]=o["lineCount"]>0 and remaining[o["id"]]==0
-        o["stage"]="invoiced" if o["invoiced"] else "noLines" if o["lineCount"]==0 else "deliveredNotInvoiced" if o["fullyDelivered"] else "toDeliver"
+        conflict=o["type"]=="sales" and not o["invoiced"] and o["order"] in billed_numbers
+        if conflict:
+            quality["orderInvoiceCustomerMismatch"].append(o["order"])
+        o["stage"]="invoiced" if o["invoiced"] else "invoiceLinkUnverified" if conflict else "noLines" if o["lineCount"]==0 else "deliveredNotInvoiced" if o["fullyDelivered"] else "toDeliver"
+    if order_source == "access":
+        orderFacts, orderLines = access_orders(access, orderFacts, orderLines, customer_codes, product_codes,
+                                              unit_codes, category, seller, snapshot, cutoff, invoice_customers,
+                                              quality, billed_numbers)
+        failures = {k: len(quality[k]) for k in ACCESS_ORDER_ERRORS if quality.get(k)}
+        if failures:
+            raise ValueError("Access order validation failed; refusing partial data: " + json.dumps(failures, sort_keys=True))
+        loaded_orders = sum(o.get("source") == "Access" for o in orderFacts)
+        loaded_lines = sum(l.get("source") == "Access" for l in orderLines)
+        if (not loaded_orders or not loaded_lines or
+            loaded_orders != len(access["tabel_ord_order"]) or loaded_lines != len(access["tabel_ord_order_regel"])):
+            raise ValueError("Access orders did not reconcile to the input row counts")
+    current_headers={row["id"]:row for row in orderFacts}
+    for line in orderLines:
+        header=current_headers[line["id"]]
+        for key in ("stage","invoiced","fullyDelivered"):
+            line[key]=header[key]
     quality["openOrdersAlreadyInvoiced"]=[o["order"] for o in orderFacts if o["type"]=="sales" and o["openByStatus"] and o["invoiced"]]
     quality["deliveredOrdersNotInvoiced"]=[o["order"] for o in orderFacts if o["type"]=="sales" and o["openByStatus"] and o["stage"]=="deliveredNotInvoiced"]
     baseline=[]
@@ -389,11 +622,12 @@ def build(archive, portals):
             else:
                 row["reason"]=("legacyOpening" if journal=="Beginbalans" else
                     "legacySettlement" if key in opening_keys else
+                    "invoiceAfterCutoff" if key in future_debtor_keys and key not in invoices else
                     "unallocated" if key[1] is None else "unmatchedInvoice")
                 exceptions.append(row)
     # Include invoice origins outside the requested cohort in the reconciliation.
     for row in ledger:
-        if row["role"]=="10" and row["journal"]=="Fakturering" and row["day"]<start:
+        if row["role"]=="10" and row["journal"]=="Fakturering" and row["day"]<=cutoff and row["day"]<start:
             exceptions.append(dict(row,reason="unmatchedInvoice"))
     # Product dimension: name, category, group, the unit it sells in, and its product lines.
     used_products={r["product"] for r in sales}|{r["product"] for r in deliveries}|{r["product"] for r in orderLines}
@@ -480,27 +714,43 @@ def build(archive, portals):
                 targets.append(dict(verkoper=row["verkoper"].strip(),month=row["month"],line=row["line"],
                     kg=scaled(row.get("tonnes") or 0,1000),microPieces=scaled(row.get("pieces") or 0,1000000),
                     revenueCents=scaled(row.get("revenue_eur") or 0,100)))
-    # Purchase prices (price list named "...inkoop...") give a cost per kg for milk powders.
-    # Cost applies from each product's first price date; earlier sales are left out of margins.
-    plist={r["id"]:(r.get("naam") or "") for r in tables["art_prijslijst"]}
+    # Keep one unit and effective window per quote; quote unit is not inferred from sales.
+    quotes=regular_purchase_prices(tables, art, units, quality)
     cost_rows=defaultdict(list)
-    for r in tables["art_prijslijst_regel"]:
-        if re.search("inkoop",plist.get(r["id_art_prijslijst"],""),re.I) and r["prijs_excl"] not in EMPTY and number(r["prijs_excl"])>0 and r["datum"]:
-            cost_rows[r["id_art"]].append((r["datum"],number(r["prijs_excl"])))
-    for v in cost_rows.values(): v.sort()
-    productCosts=[dict(product=p,validFrom=d,purchasePricePerKgCents=float(x*100)) for p,v in sorted(cost_rows.items()) for d,x in v]
-    def cost_at(p,day):
-        price=None
-        for d,x in cost_rows.get(p,()):
-            if d<=day: price=x
-        return price
-    margin=defaultdict(lambda:[0,0,Decimal(0)])
+    for row in quotes: cost_rows[row["product"]].append(row)
+    def output_rate(r):
+        cents=float(r["purchasePricePerUnit"]*100)
+        return dict(r, purchasePricePerUnit=float(r["purchasePricePerUnit"]),
+                    purchasePricePerUnitCents=cents, purchasePricePerKgCents=cents if r["unit"]=="kg" else None)
+    productCosts=[output_rate(r) for r in quotes]
+    latestProductCosts=[output_rate(q) for p in sorted(cost_rows)
+                        if (q:=purchase_rate_at(cost_rows[p],snapshot))]
+    margin=defaultdict(lambda:[0,0,Decimal(0),0,set()])
+    # Revenue and delivery are separate facts. Match the invoice, day, customer and
+    # product before combining; a missing quantity is not zero cost.
+    sold=defaultdict(lambda:[0,0,0])
+    delivery_units=defaultdict(set)
+    for r in deliveries:
+        if r["microQuantity"] and r["day"]<=cutoff:
+            delivery_units[r["day"],r["invoice"],r["customer"],r["product"]].add(r["unit"])
     for r in sales:
-        if r["source"]=="portal" or r["product"] not in cost_rows or r["day"]<cost_rows[r["product"]][0][0]: continue
-        x=margin[(r["month"],r["verkoper"],r["customer"],r["product"],r["productGroup"])]
-        x[0]+=r["revenueCents"]; x[1]+=r["kg"]
-        if r["kg"]: x[2]+=Decimal(r["kg"])*cost_at(r["product"],r["day"])*100
-    marginFacts=[dict(month=m,verkoper=v,customer=c,product=p,productGroup=g,revenueCents=x[0],kg=x[1],costCents=int(x[2].quantize(Decimal(1),rounding="ROUND_HALF_UP")))
+        if r["source"]=="portal" or r["day"]>cutoff or r["product"] not in cost_rows: continue
+        q=purchase_rate_at(cost_rows[r["product"]],r["day"])
+        if not q: continue
+        x=sold[(r["day"],r["invoice"],r["verkoper"],r["customer"],r["product"],r["productGroup"])]
+        x[0]+=r["revenueCents"]; x[1]+=r["kg"]; x[2]+=r["microPieces"]
+    for (day,inv,v,c,p,g),(revenue,kg,pieces) in sold.items():
+        q=purchase_rate_at(cost_rows[p],day)
+        unit=q["unit"]
+        quantity=Decimal(kg) if unit=="kg" else Decimal(pieces)/1000000
+        expected="kg" if unit=="kg" else "stuk"
+        if not inv or c is None or delivery_units[day,inv,c,p] != {expected}:
+            quality["marginItemsWithoutMatchingUnits"].append(f"{day}/{inv}/{p}")
+            continue
+        x=margin[(day[:7],v,c,p,g)]
+        x[0]+=revenue; x[1]+=kg; x[2]+=quantity*q["purchasePricePerUnit"]*100; x[3]+=pieces; x[4].add(unit)
+    marginFacts=[dict(month=m,verkoper=v,customer=c,product=p,productGroup=g,revenueCents=x[0],kg=x[1],microPieces=x[3],costUnits=sorted(x[4]),
+                     costCents=int(x[2].quantize(Decimal(1),rounding=ROUND_HALF_UP)))
         for (m,v,c,p,g),x in sorted(margin.items(),key=lambda t:tuple(str(k) for k in t[0]))]
     # Contract call-off: delivered kg of the contract's product group to the customer within the term.
     agroup={r["id"]:r["naam"] for r in tables["art_artikelgroep"]}
@@ -538,6 +788,9 @@ def build(archive, portals):
     books=defaultdict(int)
     for row in ledger:
         if pnl_type.get(row["accountId"])!="10": continue
+        if row["day"]>cutoff:
+            quality["futurePnLPostingsExcluded"].append(row["id"])
+            continue
         cls=pnl_class(row["account"])
         books[(row["month"],row["account"],cls,pnl_group(row["account"],cls))]-=row["postingCents"]
     profitAndLoss=[dict(month=m,account=a,pnlClass=c,productGroup=g,amountCents=v) for (m,a,c,g),v in sorted(books.items()) if v]
@@ -584,7 +837,8 @@ def build(archive, portals):
         if key in invoices or amount==0: continue
         ex=rnd(amount*cust_rate(key[0]))
         otherOpenItems.append(dict(**period(open_last[key]),customer=key[0],invoice=key[1],currency=key[2],
-            reason="legacy" if (key in opening_keys or key in pre_start_invoices) else "unallocated",
+            reason="invoiceAfterCutoff" if key in future_debtor_keys else
+                   "legacy" if (key in opening_keys or key in pre_start_invoices) else "unallocated",
             amountInclVatCents=amount,amountCents=ex,vatBasis="customerRate"))
     control=sum(r["postingCents"] for r in ledger if r["role"]=="10" and r["day"]<=cutoff)
     reconciliation = dict(cohortBalanceCents=sum(r["balanceCents"] for r in receivables),
@@ -618,23 +872,24 @@ def build(archive, portals):
     # The books start on the first day of the month of the first billing: costs dated 1-7 April 2026
     # belong to the April result, because goods delivered that week were invoiced from 8 April.
     books_opening=(min(billing_days)[:8]+"01") if billing_days else None
-    result = dict(metadata=dict(schemaVersion=SCHEMA,booksOpening=books_opening,productGroups=PRODUCT_GROUPS,productGroupOrder=GROUP_ORDER,
+    result = dict(metadata=dict(schemaVersion=SCHEMA,orderSource="Access" if order_source == "access" else "regular",purchasePriceSource="regular",
+        accountsReceivableSource="regular",stockOnHandAvailable=False,booksOpening=books_opening,productGroups=PRODUCT_GROUPS,productGroupOrder=GROUP_ORDER,
         reorderRule=dict(minOrders=REORDER_MIN_ORDERS,factor=REORDER_FACTOR,maxDays=REORDER_MAX_DAYS,valueMonths=live_months),quantityScales=dict(microPieces=1000000,microQuantity=1000000,orderedMicroQuantity=1000000,deliveryMicroQuantity=1000000,kg=1),snapshot=snapshot,ledgerThrough=cutoff,accountsReceivableStart=start,portalMonths=sorted(covered),
         revenueDefinition="Signed portal total plus billing journal Omzet and Doorberekende kosten accounts; cents. Microfas representative uses current assignment.",
-        balanceDefinition="Open balance per invoice from the Microfas open-item status on the debtors account 132000 (status 0 = open, 10 = matched), so credit notes matched to an invoice settle it. Invoices from 7 April 2026; amounts EXCLUDING VAT (VAT share exact per invoice; items without invoice lines use the customer's own VAT ratio, else its market's). Older balances and unmatched cash are listed as other open items. Due date = invoice date + the customer's current payment terms. Tie-out: open items excl. VAT + VAT in them + matched items that do not net to zero = account 132000.",
+        balanceDefinition="Open balance per invoice from the Microfas open-item status on the debtors account 132000 (status 0 = open, 10 = matched), so credit notes matched to an invoice settle it. Invoices from 7 April 2026; amounts EXCLUDING VAT (VAT share exact per invoice; items without invoice lines use the customer's own VAT ratio, else its market's). Older balances and unmatched cash are listed as other open items. Due dates are calculated, not printed invoice dates. The generator uses current customer terms as an estimate. Blank terms stay unknown. Later-dated postings are excluded; posting statuses are those in the export. Tie-out: open items excl. VAT + VAT in them + matched items that do not net to zero = account 132000.",
         vatDefinition="All amounts in this dataset exclude VAT: revenue, receivables, payments, open balances, margins and the books. VAT appears only in *InclVat reference fields used to reconcile with the debtors ledger.",
-        orderDefinition="Current header status before invoiced; schedule relative to extract. stage: invoiced (order number already on an invoiced delivery; status not closed), noLines (open header without any order lines), deliveredNotInvoiced (all lines delivered, no invoice yet), toDeliver (quantity outstanding). Historical backlog requires archived snapshots.",
+        orderDefinition="Current orders use the selected source. An invoice link requires order number and billing customer. Access delivery quantities are as reported; unverified deliveries and conflicting invoice links are excluded from projections. Unpriced lines are not zero-price sales.",
         timeDefinition="ISO weeks. Portal day/week unavailable. Filter null buckets when presenting daily detail and state coverage.",
         attributionDefinition="All months use the product's current Microfas category and the customer's current verkoper; portal labels are kept in categoryOriginal and verkoperOriginal.",
-        marginDefinition="Estimated gross margin = revenue - kg x purchase price (price list named inkoop) valid at the invoice date; only products and days with a purchase price. Freight, discounts and stock effects not included.",
-        booksDefinition="All P&L postings by month and account, income positive. The books start on the first day of the month of the first billing in Microfas (1 April 2026); costs dated 1-7 April are included because that week's deliveries were invoiced from 8 April. A few postings are back-dated before it and are excluded. Purchases are booked when bought, not when sold; no stock-change postings exist, so monthly results swing with purchase timing.",
+        marginDefinition="Estimated gross margin uses matched invoice revenue and delivered kg or pieces at the corresponding purchase price. Quotes apply through the list expiry date, inclusive. Unmatched units and expired quotes are excluded. This is not booked profit or actual stock cost.",
+        booksDefinition="P&L postings through the ledger cutoff, by month and account, income positive. The books start on the first day of the month of the first billing in Microfas (1 April 2026); costs dated 1-7 April are included because that week's deliveries were invoiced from 8 April. A few postings are back-dated before it and are excluded. Purchases are booked when bought, not when sold; no stock-change postings exist, so monthly results swing with purchase timing.",
         contractDefinition="Delivered kg of the contract product group to the contract customer within the term; portal months count only when the whole month lies in the term.",
         volumeDefinition="kg for products sold by weight, microPieces/1e6 for products sold per piece, net of returns. Product lines may overlap; never add lines together."),
         dataQuality=[dict(check=k,count=len(v),amountCents=amounts.get(k,0),exampleIds=v[:20]) for k,v in quality.items()],arReconciliation=reconciliation,customerProductCadence=cadence,invoiceApplications=paymentEvents,otherCustomerPostings=exceptions,referenceTables=secondary,tableInventory=inventory,salesFacts=sales,deliveryFacts=deliveries,financePostings=ledger,accountsReceivable=receivables,
         orders=orderFacts,orderLines=orderLines,otherOpenItems=otherOpenItems,melkpoederTonnage2025=baseline,
         productDimension=productDimension,productLines=productLines,customerDimension=customerDimension,
         invoiceFacts=invoiceFacts,reorderSignals=reorderSignals,targets=targets,
-        productCosts=productCosts,marginFacts=marginFacts,contractProgress=contractProgress,profitAndLoss=profitAndLoss,
+        productCosts=productCosts,latestProductCosts=latestProductCosts,marginFacts=marginFacts,contractProgress=contractProgress,profitAndLoss=profitAndLoss,
         productNames={k:r["naam_zoek"] for k,r in art.items()},customerNames={k:r["naam_volledig"] for k,r in rel.items()},
         **extra)
     result=clean_output(result)
@@ -653,6 +908,10 @@ def clean_output(value):
 def validate_output(data):
     if '"NULL"' in json.dumps(data, allow_nan=False):
         raise ValueError("NULL sentinel in dataset")
+    cutoff=data["metadata"]["ledgerThrough"]
+    for key in ("accountsReceivable", "invoiceApplications", "otherCustomerPostings", "otherOpenItems"):
+        if any(r["day"]>cutoff for r in data[key]):
+            raise ValueError(f"Future accounting row leaked into {key}")
     ar=data["arReconciliation"]
     if sum(v for k,v in ar.items() if k!="controlCents")!=ar["controlCents"]:
         raise ValueError("Accounts receivable reconciliation does not close")
@@ -684,7 +943,7 @@ def validate_output(data):
         if split:
             raise ValueError(f"{len(split)} {key}s carry more than one {dim} across periods")
     pnl_ids={r["id"] for r in data["referenceTables"]["fin_grbrek"] if r.get("id_gen_fin_grbrek_type")=="10"}
-    if sum(r["amountCents"] for r in data["profitAndLoss"])!=-sum(r["postingCents"] for r in data["financePostings"] if r["accountId"] in pnl_ids):
+    if sum(r["amountCents"] for r in data["profitAndLoss"])!=-sum(r["postingCents"] for r in data["financePostings"] if r["accountId"] in pnl_ids and r["day"]<=data["metadata"]["ledgerThrough"]):
         raise ValueError("Books do not tally with P&L postings")
     inv_total=sum(r["revenueCents"] for r in data["invoiceFacts"])
     if inv_total!=sum(r["revenueCents"] for r in data["salesFacts"] if r["source"]=="ledger"):
@@ -850,9 +1109,12 @@ export function profitAndLossBy({months=null, dimensions=['pnlClass']}={}) {
   return aggregate(profitAndLoss.filter(r=>!months||months.includes(r.month)),dimensions,['amountCents']);
 }
 export function marginBy({filters={}, dimensions=['verkoper']}={}) {
-  return aggregate(marginFacts.filter(r=>matches(r,filters)),dimensions,['revenueCents','kg','costCents']).map(g=>({...g,
+  const rows = marginFacts.filter(r=>matches(r,filters)).map(r=>({...r,
+    kgRateRows: Number(r.costUnits.includes('kg')), pieceRateRows: Number(r.costUnits.includes('piece'))}));
+  return aggregate(rows,dimensions,['revenueCents','kg','microPieces','costCents','kgRateRows','pieceRateRows']).map(g=>({...g,
     marginCents:g.revenueCents-g.costCents,marginPercent:g.revenueCents?(g.revenueCents-g.costCents)/g.revenueCents*100:null,
-    marginPerKgCents:g.kg?(g.revenueCents-g.costCents)/g.kg:null}));
+    marginPerKgCents:g.kg && !g.pieceRateRows?(g.revenueCents-g.costCents)/g.kg:null,
+    marginPerPieceCents:g.microPieces && !g.kgRateRows?(g.revenueCents-g.costCents)*1000000/g.microPieces:null}));
 }
 export const reorderSignalsByVerkoper = aggregate(reorderSignals.map(r=>({...r,signals:1})),['verkoper'],['signals','monthlyRevenueCents']);
 
@@ -872,10 +1134,10 @@ export const salesCapabilities = {
   reorders:'reorderSignals lists regular buyers past 1.5x their usual gap, valued per month; see metadata.reorderRule.',
   markets:'salesFacts.market is the customer delivery country; customerDimension holds market, verkoper, terms and first purchase.',
   books:'profitAndLossBy({months,dimensions}) groups every P&L posting by class (Revenue, Purchases, Personnel, Transport, ...), account, product group or month.',
-  margins:'marginBy({filters,dimensions}) gives estimated margin per kg over the purchase price list for milk powders, from the first price date.',
+  margins:'marginBy({filters,dimensions}) gives estimated margin using the matched unit (kg or piece) and effective dated purchase price; per-unit margin is omitted for mixed units.',
   contracts:'contractProgress shows delivered kg against each active contract and how much of the term has passed.',
   targets:'targetAttainment({months,line}) once static_data/targets.csv exists (verkoper,month,line,tonnes,pieces,revenue_eur).',
-  costLimits:'Margins cover products with a purchase price only and exclude freight, discounts and stock effects.'
+  costLimits:'Estimates cover matched invoice quantities with a valid purchase quote, not actual inventory costs or booked P&L.'
 };
 
 """
@@ -923,13 +1185,13 @@ def build_dashboard(data):
     invoices = [[r["invoice"], MO(r["month"]), int(r["day"][8:]), CU(r["customer"]), GROUP_ORDER.index(r["productGroup"]), r["revenueCents"]] for r in data["invoiceFacts"]]
     ar = [[CU(r["customer"]), r["invoice"], r["day"], r["estimatedDue"], r["grossCents"], r["appliedCents"], r["balanceCents"],
            r["ageing"], r["daysToPay"], 1 if r["overpaid"] else 0,
-           r["grossInclVatCents"], r["balanceInclVatCents"], 0 if r["vatBasis"]=="invoice" else 1] for r in data["accountsReceivable"]]
+           r["grossInclVatCents"], r["balanceInclVatCents"], 0 if r["vatBasis"]=="invoice" else 1, r["dueDateBasis"]] for r in data["accountsReceivable"]]
     legacy = defaultdict(int); unalloc = []
     for r in data["otherOpenItems"]:
         if r["reason"] == "legacy":
             legacy[(r["customer"], r["invoice"])] += r["amountCents"]
         else:
-            unalloc.append([CU(r["customer"]), r["day"], "Open item", r["amountCents"], r["reason"]])
+            unalloc.append([CU(r["customer"]), r["day"], "Pre-invoice posting" if r["reason"]=="invoiceAfterCutoff" else "Open item", r["amountCents"], r["reason"]])
     legacy_rows = [[CU(c), i, v] for (c, i), v in sorted(legacy.items(), key=lambda t: (str(t[0][0]), str(t[0][1]))) if v]
     okg = defaultdict(lambda: [0, 0, 0])
     for l in data["orderLines"]:
@@ -953,11 +1215,16 @@ def build_dashboard(data):
                    l["orderedMicroQuantity"], l["deliveryMicroQuantity"], l["schedule"], l["due"],
                    l["orderedValueCents"], l["deliveredValueCents"], 1 if l["priced"] else 0]
                   for l in data["orderLines"] if l["type"] == "sales" and l["openByStatus"]]
-    margin_rows = [[MO(r["month"]), VK(r["verkoper"]), CU(r["customer"]), PR(r["product"]), r["revenueCents"], r["kg"], r["costCents"]] for r in data["marginFacts"]]
+    margin_rows = [[MO(r["month"]), VK(r["verkoper"]), CU(r["customer"]), PR(r["product"]), r["revenueCents"], r["kg"], r["costCents"], r["microPieces"]] for r in data["marginFacts"]]
     contracts = [[CU(r["customer"]), r["productGroup"], r["contractQuantity"], r["termFrom"], r["termTo"], r["deliveredKg"], r["termElapsedPercent"], r["uncountedMonths"]] for r in data["contractProgress"]]
     reorder = [[CU(r["customer"]), PR(r["product"]), r["orderDays"], r["medianGapDays"], r["lastOrder"], r["daysSinceLastOrder"], r["daysLate"], r["monthlyRevenueCents"]] for r in data["reorderSignals"]]
     pnl = [[r["month"], r["account"], r["pnlClass"], r["productGroup"], r["amountCents"]] for r in data["profitAndLoss"]]
-    costs = [[PR(r["product"]), r["validFrom"], r["purchasePricePerKgCents"]] for r in data["productCosts"]]
+    # Keep the existing kg-only array compatible. New consumers can use purchaseRates
+    # and must respect unit and validity. Expired quotes are not current rates.
+    costs = [[PR(r["product"]), r["validFrom"], r["purchasePricePerKgCents"], r["validThrough"]]
+             for r in data["latestProductCosts"] if r["unit"]=="kg"]
+    purchase_rates = [[PR(r["product"]), r["validFrom"], r["validThrough"], r["unit"], r["purchasePricePerUnitCents"]]
+                      for r in data["productCosts"]]
     exports = {k: len(v) for k, v in data.items() if isinstance(v, list)}
     cdim = {c["id"]: c for c in data["customerDimension"]}
     pdim = {p["id"]: p for p in data["productDimension"]}
@@ -980,13 +1247,15 @@ def build_dashboard(data):
     meta = data["metadata"]
     return dict(meta=dict(snapshot=meta["snapshot"], ledgerThrough=meta["ledgerThrough"], arStart=meta["accountsReceivableStart"],
                           portalMonths=meta["portalMonths"], schemaVersion=meta["schemaVersion"], booksOpening=meta.get("booksOpening"),
+                          orderSource=meta["orderSource"], purchasePriceSource=meta["purchasePriceSource"],
+                          accountsReceivableSource=meta["accountsReceivableSource"], stockOnHandAvailable=False,
                           unmappedCategories=sorted({c for c in CA.items if c not in PRODUCT_GROUPS})),
                 months=MO.items, customers=customers, products=products, verkopers=VK.items,
                 categories=[[c, PRODUCT_GROUPS.get(c, "Other")] for c in CA.items], lines=lines,
                 facts=facts, qScale=1000000, invoices=invoices, ar=ar, legacy=legacy_rows, unallocated=unalloc,
                 recon=rec, orders=orders, cadence=cadence, quality=quality,
                 signed=signed_rows, openLines=open_lines, margin=margin_rows, contracts=contracts, reorder=reorder,
-                pnl=pnl, costs=costs, targets=data["targets"], exports=exports,
+                pnl=pnl, costs=costs, purchaseRates=purchase_rates, targets=data["targets"], exports=exports,
                 definitions={k: v for k, v in meta.items() if k.endswith("Definition")})
 
 
@@ -1075,12 +1344,18 @@ if __name__ == "__main__":
                     help="Also write the compact dash.json for the Business Cockpit")
     ap.add_argument("--upload-supabase", action="store_true", default=os.getenv("SUPABASE_UPLOAD") == "1",
                     help="Upload the written dash.json to Supabase Storage")
+    ap.add_argument("--order-source", choices=("access", "regular"),
+                    help="Current sales orders: Access on scheduled uploads, regular by default for local runs")
     args = ap.parse_args()
+    order_source = args.order_source or ("access" if args.upload_supabase else "regular")
     if args.upload_supabase and not args.dashboard_out:
         ap.error("--upload-supabase needs --dashboard-out")
+    paths=[Path(x).resolve() for x in [args.zip,args.out,args.dashboard_out,*args.portal] if x is not None]
+    if len(set(paths))!=len(paths):
+        ap.error("Inputs and generated outputs require separate paths")
     with tempfile.TemporaryDirectory() as directory:
         archive = args.zip or download_latest_zip(directory)
-        dataset = build(archive, args.portal)
+        dataset = build(archive, args.portal, order_source=order_source)
     dashboard = build_dashboard(dataset) if args.dashboard_out else None
     def write_module(out):
         for key,values in dataset.items():

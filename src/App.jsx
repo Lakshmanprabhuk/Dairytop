@@ -2869,8 +2869,10 @@ const EXTRA_CSS = `
 .pf-shade{position:fixed;inset:0;background:rgba(15,35,45,.35);z-index:9990;}
 .pf-drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,96vw);background:var(--surface);z-index:9991;box-shadow:-12px 0 40px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:16px 18px;gap:10px;font-family:Inter,system-ui,sans-serif;animation:pfIn .22s cubic-bezier(.4,0,.2,1);}
 .ov-kpis .kpi-lbl{overflow-wrap:anywhere;hyphens:manual;}
-.ov-kpis .kpi-card[aria-haspopup="dialog"]{container-type:inline-size;}
-.ov-kpis .kpi-card[aria-haspopup="dialog"] .kpi-val.sm{font-size:clamp(10px,10.6cqi,20px);white-space:nowrap;}
+.ov-kpis{container-type:inline-size;}
+.ov-kpis .kpi-card[aria-haspopup="dialog"] .kpi-val.sm{
+  font-size:clamp(10px,calc(10.6cqi / var(--kpi-columns,2) - 2px),20px);white-space:nowrap;
+}
 .pf-calc{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;border:1px solid var(--border);}
 .pf-calc :is(th,td){padding:5px 10px;border-bottom:1px solid var(--border);text-align:left;}
 .pf-calc td{text-align:right;white-space:nowrap;font-family:'JetBrains Mono',monospace;}
@@ -5413,6 +5415,15 @@ body{font-weight:450}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(5)){--kpi-columns:5;}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(6)){--kpi-columns:6;}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(7)){--kpi-columns:7;}
+}
+/* Match positions within each horizontal set of cards using shared, content-sized
+   tracks. The longest description no longer creates a matching blank title track. */
+@supports (grid-template-rows:subgrid){
+  .page-area .kpi-strip{display:grid;grid-auto-rows:max-content;align-content:start;}
+  .page-area .kpi-strip>.kpi-card{grid-row:span 3;grid-template-rows:subgrid;row-gap:6px;}
+  @media screen and (max-width:900px){
+    .page-area .kpi-strip{--kpi-columns:2;grid-template-columns:repeat(2,minmax(0,1fr));}
+  }
 }
 @media(min-width:901px){
   .page-area .verkoper-chart-grid{

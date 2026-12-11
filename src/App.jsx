@@ -390,7 +390,7 @@ function openOrderLines() {
   for (const l of X.openLines || []) {
     const g = sg.get(l[0]); if (g !== 'toDeliver' && g !== 'deliveredNotInvoiced') continue;
     const priced = !!l[11], vd = priced ? l[10] / 100 : 0, vr = priced ? Math.max(0, l[9] - l[10]) / 100 : 0;
-    out.push({ l, g, stage: STAGE_LBL[g], priced, vd, vr, v: vd + vr });
+    out.push({ l, g, stage: g === 'deliveredNotInvoiced' && X.meta.orderSource === 'Access' ? 'Reported delivered' : STAGE_LBL[g], priced, vd, vr, v: vd + vr });
   }
   return out;
 }
@@ -404,7 +404,7 @@ function liveMonth() {
   const m = X.partial.m, F = X.facts;
   let rev = 0;
   for (const i of _monIdx[m]) if (F.d[i] <= X.partial.day) rev += F.r[i];
-  return { m, label: X.mLabel[m], iso: X.months[m], day: X.partial.m === m ? X.partial.day : null, rev: rev / 100 };
+  return { m, label: X.mLabel[m], iso: X.months[m], day: X.partial.m === m ? X.partial.day : null, revCents: rev, rev: rev / 100 };
 }
 
 let totals = null;
@@ -645,6 +645,11 @@ const NL = {
   'All products': 'Alle producten', 'All milk powder': 'Alle melkpoeder', 'All calf housing': 'Alle kalverhuisvesting', 'Pro Elite milk powder': 'Pro Elite-melkpoeder', 'Calf pens & hutches': 'Kalverhokken & iglo’s', 'All groups': 'Alle groepen', 'all groups': 'alle groepen', 'All salesmen': 'Alle verkopers', 'All weeks': 'Alle weken',
   /* overview */
   'Turnover MTD': 'Omzet maand tot nu', 'Revenue this month, to date': 'Omzet deze maand tot nu', 'Projected Turnover this month': 'Verwachte omzet deze maand', 'Open Orders – Kalverhuisvesting': 'Open orders – Kalverhuisvesting', 'Open Orders – Kalverhuis­vesting': 'Open orders – Kalverhuis­vesting', 'Open Value MTD': 'Open waarde deze maand',
+  'Reported delivered': 'Als geleverd gemeld', 'Reported delivered, not billed': 'Als geleverd gemeld, niet gefactureerd',
+  'All amounts exclude VAT': 'Alle bedragen zijn exclusief btw', 'Sales rep': 'Verkoper', 'Price unavailable': 'Prijs niet beschikbaar', 'Booked turnover': 'Geboekte omzet',
+  'Booked Turnover MTD': 'Geboekte omzet deze maand', 'Monthly Turnover Outlook': 'Omzetverwachting deze maand', 'Calf Housing Orders': 'Orders kalverhuisvesting',
+  'Open Orders Due This Month': 'Open orders voor deze maand', 'Net Open Receivables': 'Netto openstaande debiteuren',
+  'Order values unavailable': 'Orderwaarden niet beschikbaar',
   'Total Receivables': 'Totaal debiteuren', 'Annual Turnover YTD': 'Jaaromzet tot nu', 'Voorraad (Stock level)': 'Voorraad', 'Awaiting stock data from Microfas': 'Wacht op voorraadgegevens uit Microfas', 'Show the open orders included': 'Toon de meegetelde open orders', 'Show these orders': 'Toon deze orders', 'Open the Receivables page': 'Open de pagina Debiteuren',
   'Open orders due this month ·': 'Open orders met vervaldatum deze maand ·', 'Due till today + until': 'Vervallen t/m vandaag + tot', 'Open invoices − credits,': 'Openstaande facturen − creditnota’s,', 'Melkpoeder Tonnage': 'Melkpoeder tonnage', 'Per month · this year vs last year': 'Per maand · dit jaar t.o.v. vorig jaar',
   'Ton TY': 'Ton DJ', 'Rev TY': 'Omzet DJ', 'Ton LY': 'Ton VJ', 'Rev LY': 'Omzet VJ', 'Category Trends': 'Categorietrends', 'Weekly': 'Per week', 'Monthly': 'Per maand', 'Delivered, not billed': 'Geleverd, niet gefactureerd', 'Delivered, not invoiced': 'Geleverd, niet gefactureerd', 'Delivered': 'Geleverd', 'To deliver': 'Nog te leveren', 'Open value': 'Open waarde', 'no price': 'geen prijs',
@@ -698,6 +703,9 @@ const NL_PHRASES = [
   [/\(to (\d+)\)/g, '(t/m $1)'], [/, to (\d+)\)/g, ', t/m $1)'], [/ \(so far\)/g, ' (tot nu)'], [/\((\d+) days? so far\)/g, '($1 dagen tot nu)'], [/\bto date\b/g, 'tot nu'],
   [/Week & day drill-down:/g, 'Inzoomen op week & dag:'], [/ runs to day (\d+), /g, ' loopt t/m dag $1, '], [/ has monthly totals only, so it is left out of the change\./g, ' heeft alleen maandtotalen en telt daarom niet mee in de verandering.'],
   [/No data for the same months a year earlier \(data starts /g, 'Geen gegevens voor dezelfde maanden een jaar eerder (gegevens starten '], [/No data before /g, 'Geen gegevens vóór '],
+  [/Last invoice: /g, 'Laatste factuur: '],
+  [/Booked \+ orders due this month\. Earlier backlog: (.+) excluded\./g, 'Geboekt + orders voor deze maand. Eerdere achterstand: $1 niet meegerekend.'],
+  [/prices where available/g, 'prijzen indien beschikbaar'],
   [/Revenue this month, to date/g, 'Omzet deze maand tot nu'], [/MTD \+ open orders due by /g, 'Maand tot nu + open orders met vervaldatum t/m '], [/Projected turnover /g, 'Verwachte omzet '], [/open orders due by /g, 'open orders met vervaldatum t/m '],
   [/Open orders · Kalverhuisvesting · due by /g, 'Open orders · Kalverhuisvesting · vervaldatum t/m '], [/Open orders due in /g, 'Open orders met vervaldatum in '],
   [/Turnover MTD (€[\d.]+) plus these open order lines \(due today or earlier, or later this month\), excl\. VAT\./g, 'Omzet maand tot nu $1 plus deze open orderregels (vervallen t/m vandaag of later deze maand), excl. btw.'],
@@ -2861,6 +2869,14 @@ const EXTRA_CSS = `
 .pf-shade{position:fixed;inset:0;background:rgba(15,35,45,.35);z-index:9990;}
 .pf-drawer{position:fixed;top:0;right:0;bottom:0;width:min(640px,96vw);background:var(--surface);z-index:9991;box-shadow:-12px 0 40px rgba(0,0,0,.2);display:flex;flex-direction:column;padding:16px 18px;gap:10px;font-family:Inter,system-ui,sans-serif;animation:pfIn .22s cubic-bezier(.4,0,.2,1);}
 .ov-kpis .kpi-lbl{overflow-wrap:anywhere;hyphens:manual;}
+.ov-kpis .kpi-card[aria-haspopup="dialog"]{container-type:inline-size;}
+.ov-kpis .kpi-card[aria-haspopup="dialog"] .kpi-val.sm{font-size:clamp(10px,10.6cqi,20px);white-space:nowrap;}
+.pf-calc{width:100%;table-layout:fixed;border-collapse:collapse;font-size:12px;border:1px solid var(--border);}
+.pf-calc :is(th,td){padding:5px 10px;border-bottom:1px solid var(--border);text-align:left;}
+.pf-calc td{text-align:right;white-space:nowrap;font-family:'JetBrains Mono',monospace;}
+.pf-calc thead{background:#0E2A4D;color:#fff;}
+.pf-calc tfoot{background:var(--surface2);font-weight:800;}
+
 @media (max-width:1500px){.ov-kpis .kpi-lbl{letter-spacing:.02em;font-size:.88em;}.ov-kpis .kpi-card{padding-left:11px;padding-right:9px;}}
 .lang-sw{display:inline-flex;border:1px solid var(--border);border-radius:20px;overflow:hidden;background:var(--surface);flex-shrink:0;}
 .lang-sw button{border:0;background:transparent;padding:4px 9px;font:600 10.5px Inter,system-ui,sans-serif;color:var(--muted);cursor:pointer;letter-spacing:.04em;}
@@ -2868,6 +2884,15 @@ const EXTRA_CSS = `
 .lang-sw button:not(.on):hover{background:var(--surface2);color:var(--text);}
 .login-lang{position:absolute;top:14px;right:14px;z-index:2;}
 .pf-drawer.pf-wide{width:min(1280px,96vw);}
+.pf-drawer.pf-roomy{width:min(850px,96vw);}
+body:has(.pf-client) :is(.cb-toggle,.cb-greet,.cb-panel,.cb-moo-wrap){visibility:hidden;}
+.pf-client .itbl{width:100%;table-layout:fixed;}
+.pf-client .itbl th{white-space:normal;overflow-wrap:anywhere;}
+.pf-client .itbl td:not(.table-number){white-space:normal;min-width:0!important;overflow-wrap:anywhere;}
+.pf-client .itbl :is(th,td){padding-left:8px;padding-right:8px;}
+.pf-client.pf-wide .itbl{min-width:940px;}
+.pf-client.pf-roomy .itbl{min-width:550px;}
+
 @keyframes pfIn{from{transform:translateX(30px);opacity:0;}to{transform:none;opacity:1;}}
 .pf-top{display:flex;gap:10px;align-items:flex-start;}
 .pf-dims{display:flex;flex-wrap:wrap;gap:5px;align-items:center;}
@@ -3206,6 +3231,13 @@ function ProofProvider({ children }) {
 
 function ProofDrawer({ cfg, close }) {
   useEffect(() => { measure('drilldown', { name: 'proof', count: cfg.list?.rows?.length ?? 0 }); }, [cfg]);
+  const closeButton = useRef(null);
+  useEffect(() => {
+    if (!cfg.footerText) return;
+    const source = document.activeElement;
+    closeButton.current?.focus();
+    return () => source?.focus();
+  }, [cfg]);
   const dims0 = cfg.dims || ['month', 'group', 'verkoper', 'customer', 'product', 'market', 'category'];
   const dims = dims0.includes('week') ? dims0 : (dims0.includes('month') ? [...dims0.slice(0, dims0.indexOf('month') + 1), 'week', ...dims0.slice(dims0.indexOf('month') + 1)] : [...dims0, 'week']);
   const [dim, setDim] = useState(dims[0]);
@@ -3236,25 +3268,37 @@ function ProofDrawer({ cfg, close }) {
       return ex.includes('€') ? fmtEur2(sum) : ex.endsWith(' t') ? sum.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' t' : fmtN(sum);
     });
   };
-  const footer = isList ? listFooter() : ['Total', fmtC(rows.tot), ...(K.cmp ? [fmtC(rows.totC), pctTxt(growth(rows.totB, rows.totC))] : []), rows.tot ? '100,0%' : '—'];
+  const footer = isList ? (cfg.list.footer || listFooter()) : ['Total', fmtC(rows.tot), ...(K.cmp ? [fmtC(rows.totC), pctTxt(growth(rows.totB, rows.totC))] : []), rows.tot ? '100,0%' : '—'];
   const weekNote = !isList && dim === 'week' && K.P.cur.some(c => X.isPortalM[c.m]) ? 'Weeks exist from Apr 2026. Jan 2025 – Mar 2026 come from the former portal with monthly totals only, so they are shown as one line.' : null;
-  const copy = () => { const t = [head, ...body].map(r => r.join('\t')).join('\n'); try { navigator.clipboard.writeText(t); } catch { /* ignore */ } };
+  const copy = () => { const copyRows = cfg.calculation ? [['Calculation','Amount'], ...cfg.calculation, [], head, ...body, footer] : [head, ...body]; const t = copyRows.map(r => r.join('\t')).join('\n'); try { navigator.clipboard.writeText(t); } catch { /* ignore */ } };
   return (
     <>
       <div className="pf-shade" onClick={close} />
-      <aside className={`pf-drawer${cfg.wide ? ' pf-wide' : ''}`} aria-label="How this number is built">
+      <aside className={`pf-drawer${cfg.wide ? ' pf-wide' : cfg.roomy ? ' pf-roomy' : ''}${cfg.footerText ? ' pf-client' : ''}`} role={cfg.footerText ? 'dialog' : undefined} aria-modal={cfg.footerText ? true : undefined} aria-label={cfg.footerText ? cfg.title : 'How this number is built'}>
         <div className="pf-top">
           <div style={{ flex: 1, minWidth: 0 }}>
             <div className="cp-title" style={{ fontSize: 15 }}>{cfg.title}</div>
             <div className="cp-sub">{cfg.def}</div>
             {!isList && <div className="cp-sub" style={{ marginTop: 4 }}><b>{K.P.label}</b>{K.cmp ? ` vs ${K.P.cmpLabel}` : ''} · {dimText(cfg.f)}</div>}
           </div>
-          <button className="cfs-close" onClick={close} title="Close (Esc)">✕</button>
+          <button ref={closeButton} className="cfs-close" onClick={close} title="Close (Esc)">✕</button>
         </div>
         {!isList && (
           <div className="pf-dims">
             <span className="filter-label">Break down by</span>
             {dims.map(d => <button key={d} className={`filter-chip${dim === d ? ' active' : ''}`} onClick={() => setDim(d)}>{DIMS[d].n}</button>)}
+          </div>
+        )}
+        {cfg.calculation?.length > 0 && (
+          <table className="pf-calc" aria-label="How the total is calculated">
+            <thead><tr><th scope="col">Calculation</th><th scope="col" style={{ textAlign: 'right' }}>Amount</th></tr></thead>
+            <tbody>{cfg.calculation.slice(0, -1).map(([label, value]) => <tr key={label}><th scope="row">{label}</th><td>{value}</td></tr>)}</tbody>
+            <tfoot><tr><th scope="row">{cfg.calculation.at(-1)[0]}</th><td>{cfg.calculation.at(-1)[1]}</td></tr></tfoot>
+          </table>
+        )}
+        {isList && cfg.summary?.length > 0 && (
+          <div className="pf-kpis">
+            {cfg.summary.map(([label, value]) => <div key={label}><span>{label}</span><b>{value}</b></div>)}
           </div>
         )}
         {!isList && (
@@ -3267,7 +3311,7 @@ function ProofDrawer({ cfg, close }) {
         <div className="pf-check" dangerouslySetInnerHTML={{ __html: check }} />
         {weekNote && <div className="pf-note">{weekNote}</div>}
         <div className="pf-table"><InlineTable headers={head} rows={body} height="100%" searchable footer={footer} wrapCols={isList ? cfg.list.wrap : undefined} /></div>
-        <div className="pf-foot"><button className="panel-btn" onClick={copy}>Copy table</button><span>Source: dash.json · excl. VAT</span></div>
+        <div className="pf-foot"><button className="panel-btn" onClick={copy}>Copy table</button><span>{cfg.footerText || 'Source: dash.json · excl. VAT'}</span></div>
       </aside>
     </>
   );
@@ -3295,25 +3339,37 @@ function Overview({ go }) {
      "Due by month end" = due today or earlier (backlog) plus due until the last day of this month. */
   const proof = useProof();
   const tiles = useMemo(() => {
-    const curM = X.months[X.nM - 1], eom = curM + '-' + pad(X.partial.dim);
+    const curM = live.iso, eom = curM + '-' + pad(X.partial.dim);
     const OL = openOrderLines();
-    const pick2 = pred => { const R = OL.filter(r => pred(r.l)); return { R, v: R.reduce((s, r) => s + r.v, 0), n: new Set(R.map(r => r.l[0])).size, unp: R.filter(r => !r.priced).length }; };
+    const pick2 = pred => {
+      const R = OL.filter(r => pred(r.l));
+      let reportedCents = 0, remainingCents = 0, unp = 0;
+      for (const r of R) {
+        if (!r.priced) { unp++; continue; }
+        reportedCents += r.l[10];
+        remainingCents += Math.max(0, r.l[9] - r.l[10]);
+      }
+      const cents = reportedCents + remainingCents;
+      return { R, cents, v: cents / 100, reportedCents, remainingCents, n: new Set(R.map(r => r.l[0])).size, unp };
+    };
     const dueEom = l => l[8] && l[8] <= eom;
     return {
       curM, eom,
       eomAll: pick2(dueEom),
       kvh: pick2(l => dueEom(l) && groupOfProduct(l[3]) === 2),
-      mtd: pick2(l => (l[8] || '').startsWith(curM)),
+      mtd: pick2(l => (l[8] || '').startsWith(curM + '-')),
+      earlier: pick2(l => l[8] && l[8] < curM + '-01'),
     };
   }, []);
   const eomLab = (() => { const d = new Date(tiles.eom.slice(0, 8) + '01T00:00:00Z'); d.setUTCMonth(d.getUTCMonth() + 1); d.setUTCDate(0); return d.getUTCDate() + ' ' + MN[d.getUTCMonth()]; })();
-  const orderList = (title, def, P2) => { const multiG = new Set(P2.R.map(r => groupOfProduct(r.l[3]))).size > 1; return proof({
-    title, def, wide: true,
+  const orderList = (title, def, P2, calculation = undefined) => { if (X.meta.orderSource === 'Access') def += ' Delivery is shown as reported. Orders awaiting confirmation are excluded.'; const multiG = new Set(P2.R.map(r => groupOfProduct(r.l[3]))).size > 1; return proof({
+    title, def, wide: true, calculation, footerText: 'All amounts exclude VAT',
     list: {
-      head: ['Order no.', 'Customer', 'Verkoper', 'Product', ...(multiG ? ['Product group'] : []), 'Due', 'Status', 'Delivered, not billed', 'To deliver', 'Open value'],
-      rows: [...P2.R].sort((x, y) => (x.l[8] || '').localeCompare(y.l[8] || '') || x.l[0].localeCompare(y.l[0])).map(r => [r.l[0], X.customers[r.l[1]]?.[0] ?? '—', r.l[2], X.products[r.l[3]][0], ...(multiG ? [GROUPS[groupOfProduct(r.l[3])]] : []), r.l[8] || '—', r.stage, r.priced ? fmtEur2(r.vd) : 'no price', r.priced ? fmtEur2(r.vr) : 'no price', r.priced ? fmtEur2(r.v) : 'no price']),
+      head: ['Order no.', 'Customer', 'Sales rep', 'Product', ...(multiG ? ['Product group'] : []), 'Due', 'Status', X.meta.orderSource === 'Access' ? 'Reported delivered, not billed' : 'Delivered, not billed', 'To deliver', 'Open value'],
+      rows: [...P2.R].sort((x, y) => (x.l[8] || '').localeCompare(y.l[8] || '') || x.l[0].localeCompare(y.l[0])).map(r => [r.l[0], X.customers[r.l[1]]?.[0] ?? '—', r.l[2], X.products[r.l[3]][0], ...(multiG ? [GROUPS[groupOfProduct(r.l[3])]] : []), r.l[8] || '—', r.stage, r.priced ? fmtEur2(r.vd) : 'Price unavailable', r.priced ? fmtEur2(r.vr) : 'Price unavailable', r.priced ? fmtEur2(r.v) : 'Price unavailable']),
       wrap: [1, 3],
-      check: `✓ ${fmtN(P2.n)} orders, ${fmtN(P2.R.length)} lines add up to <b>${fmtEur2(P2.v)}</b>${P2.unp ? ` · ${fmtN(P2.unp)} line${P2.unp > 1 ? 's have' : ' has'} no price in Microfas (value unknown)` : ''}`,
+      footer: [calculation ? 'Orders subtotal' : 'Total', '', '', '', ...(multiG ? [''] : []), '', '', fmtEur2(P2.reportedCents / 100), fmtEur2(P2.remainingCents / 100), fmtEur2(P2.v)],
+      check: `${fmtN(P2.n)} orders · ${fmtN(P2.R.length)} lines · Open order value: <b>${fmtEur2(P2.v)}</b>${P2.unp ? ` · ${fmtN(P2.unp)} ${P2.unp === 1 ? 'line without a price is' : 'lines without a price are'} not included in the value` : ''}`,
     },
   }); };
   const AR = useMemo(() => arKPI(ALL), []);
@@ -3442,15 +3498,79 @@ function Overview({ go }) {
     : `${nG} groups · solid = ${cyYear}, dashed = ${+cyYear - 1} · same month comparison`;
 
   const T = tiles, nv = !hasOrderValues, yr = X.months[X.nM - 1].slice(0, 4);
+  const accessOrders = X.meta.orderSource === 'Access';
+  const outlookOrders = accessOrders ? T.mtd : T.eomAll;
+  const outlook = (live.revCents + outlookOrders.cents) / 100;
+  const openCard = fn => ({
+    role: 'button', tabIndex: 0, 'aria-haspopup': 'dialog', onClick: fn,
+    onKeyDown: e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fn(); } },
+  });
+  const bookedBreakdown = () => {
+    const F = X.facts;
+    const rows = [...by(_monIdx[live.m].filter(i => F.d[i] <= X.partial.day), i => F.d[i])]
+      .sort(([a], [b]) => a - b).map(([day, cents]) => [
+        day ? dLab(live.iso + '-' + pad(day)) : mLong(live.iso), fmtEur2(cents / 100),
+      ]);
+    proof({ title: 'Booked Turnover MTD', def: 'Turnover by invoice date, after credit notes. Open orders are not included.',
+      footerText: 'All amounts exclude VAT',
+      list: { head: ['Invoice date', 'Booked turnover'], rows, footer: ['Total', fmtEur2(live.rev)],
+        check: `Booked turnover through ${X.invoiceLabel}: <b>${fmtEur2(live.rev)}</b>` } });
+  };
+  const arBreakdown = () => {
+    const customers = new Map();
+    for (const row of AR.R) {
+      const balance = row[6];
+      if (!balance) continue;
+      if (!customers.has(row[0])) customers.set(row[0], [0, 0]);
+      const sums = customers.get(row[0]);
+      sums[balance > 0 ? 0 : 1] += Math.abs(balance);
+    }
+    const rows = [...customers.entries()].sort(([,a],[,b]) => (b[0]-b[1])-(a[0]-a[1]))
+      .map(([id,[invoices,credits]]) => [X.customers[id]?.[0] || 'Unassigned customer', fmtEur2(invoices/100), fmtEur2(credits/100), fmtEur2((invoices-credits)/100)]);
+    proof({ title: 'Net Open Receivables', roomy: true, def: `Open invoice balances less open credits, by customer, as of ${X.ledgerLabel}. Includes invoices from ${dLab(X.meta.arStart)} onwards.`,
+      footerText: 'All amounts exclude VAT',
+      summary: [['Open invoice balances',fmtEur2(AR.open)],['Less open credits',fmtEur2(-AR.credit)],['Net open balance',fmtEur2(AR.net)]],
+      list: { head: ['Customer','Open invoice balances','Less open credits','Net open balance'], rows,
+        footer: ['Total',fmtEur2(AR.open),fmtEur2(-AR.credit),fmtEur2(AR.net)], wrap: [0], check: `${fmtN(rows.length)} customers with an open invoice balance or credit` } });
+  };
+  const annualBreakdown = () => {
+    const F = X.facts, totals = by(ytd.cur, i => F.m[i]);
+    const currentMatch = by(ytd.curC, i => F.m[i]);
+    const prior = by(ytd.cmp, i => F.m[i]);
+    const priorMonth = new Map([...prior].map(([m,cents]) => [X.months[m].slice(5),cents]));
+    const paired = ytd.P.cmp != null;
+    const rows = [...totals].sort(([a],[b]) => a-b).map(([m,cents]) => [
+      mLong(X.months[m]), fmtEur2(cents/100), ...(paired ? [
+        currentMatch.has(m) ? fmtEur2(currentMatch.get(m)/100) : 'Not compared',
+        priorMonth.has(X.months[m].slice(5)) ? fmtEur2(priorMonth.get(X.months[m].slice(5))/100) : 'Not compared',
+      ] : []),
+    ]);
+    proof({ title: 'Annual Turnover YTD', roomy: true, footerText: 'All amounts exclude VAT',
+      def: `Booked turnover by month through ${X.invoiceLabel}. ${paired ? 'The percentage on the card uses only the periods that can be compared.' : 'Open orders are not included.'}`,
+      list: { head: ['Month','Booked turnover',...(paired ? ['Comparable turnover', 'Prior year, same period'] : [])],
+        rows, footer: ['Total',fmtEur2(ytd.rev),...(paired ? [fmtEur2(ytd.revCur4Cmp),fmtEur2(ytd.revC)] : [])],
+        check: `Booked turnover year to date: <b>${fmtEur2(ytd.rev)}</b>${paired ? ` · Change on comparable periods: <b>${pctTxt(growth(ytd.revCur4Cmp, ytd.revC))}</b>` : ''}`,
+      } });
+  };
   return (
     <div className="page-area" key="overview">
       <div className="kpi-strip ov-kpis">
-        <div className="kpi-card green"><div className="kpi-lbl">Turnover MTD</div><div className="kpi-val sm">{fmtFull(live.rev)}</div><div className="kpi-chg">Revenue this month, to date{live.day ? ` (1–${live.day} ${live.label.split(' ')[0]})` : ''}</div></div>
-        <div className="kpi-card amber clickable" role="button" tabIndex={0} title="Show the open orders included" onClick={() => !nv && orderList(`Projected turnover ${live.label} · open orders due by ${eomLab}`, `Turnover MTD ${fmtFull(live.rev)} plus these open order lines (due today or earlier, or later this month), excl. VAT.`, T.eomAll)}><div className="kpi-lbl">Projected Turnover this month</div><div className="kpi-val sm">{nv ? '—' : fmtFull(live.rev + T.eomAll.v)}</div><div className="kpi-chg">{nv ? 'Needs order-line € values (dash.json ≥ 5.0.0)' : `MTD + open orders due by ${eomLab} (${fmtFull(T.eomAll.v)})`}</div></div>
-        <div className="kpi-card blue clickable" role="button" tabIndex={0} title="Show these orders" onClick={() => !nv && orderList(`Open orders · Kalverhuisvesting · due by ${eomLab}`, 'Open order lines of the calf housing group (Kalverhuisvesting, CalfOtel): due today or earlier, plus due until the end of this month.', T.kvh)}><div className="kpi-lbl">Open Orders – Kalverhuis­vesting</div><div className="kpi-val sm">{nv ? '—' : fmtFull(T.kvh.v)}</div><div className="kpi-chg">Due till today + until {eomLab} · {fmtN(T.kvh.n)} orders</div></div>
-        <div className="kpi-card sky clickable" role="button" tabIndex={0} title="Show these orders" onClick={() => !nv && orderList(`Open orders due in ${live.label}`, 'Open order lines with a due date in this month, excl. VAT.', T.mtd)}><div className="kpi-lbl">Open Value MTD</div><div className="kpi-val sm">{nv ? '—' : fmtFull(T.mtd.v)}</div><div className="kpi-chg">Open orders due this month · {fmtN(T.mtd.n)} orders</div></div>
-        <div className="kpi-card teal clickable" role="button" tabIndex={0} title="Open the Receivables page" onClick={() => go && go('ck-receivables')}><div className="kpi-lbl">Total Receivables</div><div className="kpi-val sm">{fmtFull(AR.net)}</div><div className="kpi-chg">Open invoices − credits, {X.ledgerLabel} →</div></div>
-        <div className="kpi-card green"><div className="kpi-lbl">Annual Turnover YTD</div><div className="kpi-val sm">{fmtFull(ytd.rev)}</div><div className="kpi-chg"><Trend g={growth(ytd.revCur4Cmp, ytd.revC)} /><span title={ytd.P.note}>{ytd.P.cmp ? `vs ${ytd.P.cmpLabel}` : `Jan ${yr} to date`}</span></div></div>
+        <div className="kpi-card green clickable" title="Show booked turnover by invoice date" {...openCard(bookedBreakdown)}><div className="kpi-lbl">Booked Turnover MTD</div><div className="kpi-val sm">{fmtEur2(live.rev)}</div><div className="kpi-chg">Last invoice: {X.invoiceLabel}</div></div>
+        <div className="kpi-card amber clickable" title="Show how the outlook is calculated" {...openCard(() => !nv && orderList(
+          `Monthly turnover outlook · ${live.label}`,
+          accessOrders ? `Booked turnover plus priced orders due this month. Orders due before this month (${fmtEur2(T.earlier.v)}) are shown separately and are not included in the outlook.` : `Booked turnover ${fmtEur2(live.rev)} plus these priced orders due by ${eomLab}, including earlier backlog.`,
+          outlookOrders, [['Booked turnover', fmtEur2(live.rev)], ['Open order value included', fmtEur2(outlookOrders.v)], ['Total turnover outlook', fmtEur2(outlook)]]))}>
+          <div className="kpi-lbl">Monthly Turnover Outlook</div><div className="kpi-val sm">{nv ? '—' : fmtEur2(outlook)}</div>
+          <div className="kpi-chg">{nv ? 'Order values unavailable' : accessOrders ? `Booked + orders due this month. Earlier backlog: ${fmtEur2(T.earlier.v)} excluded.` : `Booked + orders due by ${eomLab}, incl. backlog.`}</div>
+        </div>
+        <div className="kpi-card blue clickable" title="Show calf housing orders" {...openCard(() => !nv && orderList(`Calf Housing Orders · due by ${eomLab}`, 'Includes orders due before this month. This is open order value, not booked turnover.', T.kvh))}>
+          <div className="kpi-lbl">Calf Housing Orders</div><div className="kpi-val sm">{nv ? '—' : fmtEur2(T.kvh.v)}</div><div className="kpi-chg">Due by {eomLab}, incl. backlog · {fmtN(T.kvh.n)} orders</div>
+        </div>
+        <div className="kpi-card sky clickable" title="Show orders due this month" {...openCard(() => !nv && orderList(`Open Orders Due This Month · ${live.label}`, 'Open orders due this month. Lines without a price are listed but not counted in the value.', T.mtd))}>
+          <div className="kpi-lbl">Open Orders Due This Month</div><div className="kpi-val sm">{nv ? '—' : fmtEur2(T.mtd.v)}</div><div className="kpi-chg">{fmtN(T.mtd.n)} orders · prices where available</div>
+        </div>
+        <div className="kpi-card teal clickable" title="Show open balances by customer" {...openCard(arBreakdown)}><div className="kpi-lbl">Net Open Receivables</div><div className="kpi-val sm">{fmtEur2(AR.net)}</div><div className="kpi-chg">Open invoices less credits · {X.ledgerLabel}</div></div>
+        <div className="kpi-card green clickable" title="Show booked turnover by month" {...openCard(annualBreakdown)}><div className="kpi-lbl">Annual Turnover YTD</div><div className="kpi-val sm">{fmtEur2(ytd.rev)}</div><div className="kpi-chg"><Trend g={growth(ytd.revCur4Cmp, ytd.revC)} /><span title={ytd.P.note}>{ytd.P.cmp ? `vs ${ytd.P.cmpLabel}` : `Jan ${yr} to date`}</span></div></div>
         <div className="kpi-card navy"><div className="kpi-lbl">Voorraad (Stock level)</div><div className="kpi-val sm">—</div><div className="kpi-chg">Awaiting stock data from Microfas</div></div>
       </div>
       <div className="charts-row">

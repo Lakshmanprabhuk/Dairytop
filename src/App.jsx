@@ -5392,8 +5392,9 @@ body{font-weight:450}
   .sales-rep-kpi-toolbar>.sales-rep-exclude{border-color:ButtonText;}
 }
 .sales-rep-kpi-toolbar>.sales-rep-exclude:focus-visible{outline:2px solid #0A73C2;outline-offset:3px;}
-/* Shared KPI layout: all cards in a row share title, value, and description tracks. */
-.kpi-strip>.kpi-card{min-width:0;display:grid;grid-template-rows:minmax(auto,1fr) auto minmax(auto,1fr);row-gap:6px;}
+/* Equal flexible tracks above and below the value keep its center fixed,
+   even when wrapped titles and descriptions have different heights. */
+.kpi-strip>.kpi-card{min-width:0;display:grid;grid-template-rows:minmax(0,1fr) max-content minmax(0,1fr);row-gap:6px;align-content:stretch;}
 .kpi-strip>.kpi-card>.kpi-lbl{grid-row:1;align-self:start;margin:0;font-size:13.3px;overflow-wrap:anywhere;}
 .kpi-strip>.kpi-card>.kpi-val{grid-row:2;align-self:center;word-break:normal;overflow-wrap:anywhere;}
 .kpi-strip>.kpi-card>.kpi-chg{grid-row:3;align-self:end;margin:0;min-width:0;overflow-wrap:anywhere;}
@@ -5412,11 +5413,6 @@ body{font-weight:450}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(5)){--kpi-columns:5;}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(6)){--kpi-columns:6;}
   .page-area .kpi-strip:has(>.kpi-card:nth-child(7)){--kpi-columns:7;}
-}
-@supports(grid-template-rows:subgrid){
-  @media screen{
-    .page-area .kpi-strip>.kpi-card{grid-row:span 3;grid-template-rows:subgrid;}
-  }
 }
 @media(min-width:901px){
   .page-area .verkoper-chart-grid{

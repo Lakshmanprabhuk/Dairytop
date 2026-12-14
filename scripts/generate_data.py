@@ -785,14 +785,16 @@ def build(archive, portals, order_source="regular"):
         for g,rx in PNL_GROUPS:
             if re.search(rx,name.lower()): return g
         return "Other"
-    books=defaultdict(int)
+    books, books_daily = defaultdict(int), defaultdict(int)
     for row in ledger:
         if pnl_type.get(row["accountId"])!="10": continue
         if row["day"]>cutoff:
             quality["futurePnLPostingsExcluded"].append(row["id"])
             continue
         cls=pnl_class(row["account"])
-        books[(row["month"],row["account"],cls,pnl_group(row["account"],cls))]-=row["postingCents"]
+        key = (row["account"], cls, pnl_group(row["account"], cls))
+        books[(row["month"], *key)] -= row["postingCents"]
+        books_daily[(row["day"], *key)] -= row["postingCents"]
     profitAndLoss=[dict(month=m,account=a,pnlClass=c,productGroup=g,amountCents=v) for (m,a,c,g),v in sorted(books.items()) if v]
     # ---- Every amount leaves this pipeline EXCLUDING VAT. ----
     # Receivables are booked incl. VAT. Per invoice the VAT share is exact (revenue lines vs the amount
@@ -890,6 +892,7 @@ def build(archive, portals, order_source="regular"):
         productDimension=productDimension,productLines=productLines,customerDimension=customerDimension,
         invoiceFacts=invoiceFacts,reorderSignals=reorderSignals,targets=targets,
         productCosts=productCosts,latestProductCosts=latestProductCosts,marginFacts=marginFacts,contractProgress=contractProgress,profitAndLoss=profitAndLoss,
+        profitAndLossDaily=[[d,a,c,g,v] for (d,a,c,g),v in sorted(books_daily.items()) if v],
         productNames={k:r["naam_zoek"] for k,r in art.items()},customerNames={k:r["naam_volledig"] for k,r in rel.items()},
         **extra)
     result=clean_output(result)
@@ -1219,6 +1222,12 @@ def build_dashboard(data):
     contracts = [[CU(r["customer"]), r["productGroup"], r["contractQuantity"], r["termFrom"], r["termTo"], r["deliveredKg"], r["termElapsedPercent"], r["uncountedMonths"]] for r in data["contractProgress"]]
     reorder = [[CU(r["customer"]), PR(r["product"]), r["orderDays"], r["medianGapDays"], r["lastOrder"], r["daysSinceLastOrder"], r["daysLate"], r["monthlyRevenueCents"]] for r in data["reorderSignals"]]
     pnl = [[r["month"], r["account"], r["pnlClass"], r["productGroup"], r["amountCents"]] for r in data["profitAndLoss"]]
+    pnl_daily = data["profitAndLossDaily"]
+    monthly_from_daily = defaultdict(int)
+    for day, account, cls, group, amount in pnl_daily:
+        monthly_from_daily[(day[:7], account, cls, group)] += amount
+    if {key: v for key, v in monthly_from_daily.items() if v} != {tuple(row[:4]): row[4] for row in pnl}:
+        raise ValueError("Daily P&L postings do not reconcile to monthly books")
     # Keep the existing kg-only array compatible. New consumers can use purchaseRates
     # and must respect unit and validity. Expired quotes are not current rates.
     costs = [[PR(r["product"]), r["validFrom"], r["purchasePricePerKgCents"], r["validThrough"]]
@@ -1255,7 +1264,7 @@ def build_dashboard(data):
                 facts=facts, qScale=1000000, invoices=invoices, ar=ar, legacy=legacy_rows, unallocated=unalloc,
                 recon=rec, orders=orders, cadence=cadence, quality=quality,
                 signed=signed_rows, openLines=open_lines, margin=margin_rows, contracts=contracts, reorder=reorder,
-                pnl=pnl, costs=costs, purchaseRates=purchase_rates, targets=data["targets"], exports=exports,
+                pnl=pnl, pnlDaily=pnl_daily, costs=costs, purchaseRates=purchase_rates, targets=data["targets"], exports=exports,
                 definitions={k: v for k, v in meta.items() if k.endswith("Definition")})
 
 

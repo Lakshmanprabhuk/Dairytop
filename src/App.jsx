@@ -163,13 +163,13 @@ let X = null;
 
 /* ── Filters ────────────────────────────────────────────────────────────── */
 const DEFAULT_PRESET = 'ytdNow';
-function presetList() {
+function presetList(throughDay = X.partial.day) {
   const L = X.lastFull, ly = X.months[L].slice(0, 4), pm = X.partial.m;
   const out = [];
-  if (pm >= 0) out.push(['ytdNow', `Year to date ${X.months[pm].slice(0, 4)} (Jan–${MN[+X.months[pm].slice(5) - 1]} ${X.partial.day})`]);
+  if (pm >= 0) out.push(['ytdNow', `Year to date ${X.months[pm].slice(0, 4)} (Jan–${MN[+X.months[pm].slice(5) - 1]} ${throughDay})`]);
   out.push(['ytd', `Year to date ${ly} (Jan–${MN[+X.months[L].slice(5) - 1]}, complete months)`]);
   out.push(['lm', `Last complete month (${mLong(X.months[L])})`], ['l3', 'Last 3 complete months'], ['l12', 'Last 12 complete months']);
-  if (pm >= 0) out.push(['mtd', `${mLong(X.months[pm])} so far (1–${X.partial.day})`]);
+  if (pm >= 0) out.push(['mtd', `${mLong(X.months[pm])} so far (1–${throughDay})`]);
   for (const y of [...new Set(X.months.map(m => m.slice(0, 4)))]) if (X.months.indexOf(y + '-12') >= 0 && X.months.indexOf(y + '-12') <= L && X.months.filter(m => m.startsWith(y)).length === 12) out.push(['y' + y, 'Full year ' + y]);
   out.push(['all', `Full period (${mShort(X.months[0])} – ${mShort(X.months[X.nM - 1])})`], ['custom', 'Custom months']);
   return out;
@@ -421,11 +421,12 @@ function aggregate(ix, keyFn) {
     const k = keyFn(i);
     let x = m.get(k);
     if (!x) { x = { k, rev: 0, revO: 0, kg: 0, qty: 0, pcs: 0, days: new Set(), cust: new Set() }; m.set(k, x); }
-    const r = F.r[i] / 100;
+    const r = F.r[i]; // accumulate integer cents before converting to euros
     x.rev += r; x.kg += F.k[i]; x.qty += qtyOf(i); if (!X.kgProd.has(F.p[i])) x.pcs += F.q[i] / X.qScale;
     if (!X.isPortalM[F.m[i]]) { x.revO += r; if (F.T[i] != null) x.days.add(F.c[i] + ':' + F.T[i]); }
     if (F.r[i] > 0) x.cust.add(F.c[i]);
   }
+  for (const x of m.values()) { x.rev /= 100; x.revO /= 100; }
   return m;
 }
 /* Invoice counts per key over Microfas months of a period list */
@@ -633,6 +634,11 @@ const NL = {
   'Show time charts per month': 'Tijdgrafieken per maand', 'Show time charts per year': 'Tijdgrafieken per jaar', 'Custom months': 'Eigen maanden', 'Last 3 complete months': 'Laatste 3 volledige maanden', 'Last 12 complete months': 'Laatste 12 volledige maanden', 'Full period': 'Volledige periode',
   'Product group does not apply to receivables': 'Productgroep geldt niet voor debiteuren', 'Books are company-wide: verkoper, group and market filters do not apply': 'De boekhouding is voor het hele bedrijf: filters op verkoper, groep en markt gelden niet',
   '· earlier months have monthly totals only': '· eerdere maanden hebben alleen maandtotalen',
+  'Net revenue by product': 'Netto-omzet per product', 'includes credits': 'inclusief creditnota’s', 'Other products': 'Overige producten',
+  'Total revenue divided by recorded weight. Products with zero recorded net weight have no price per kg.': 'Totale omzet gedeeld door het geregistreerde gewicht. Producten met een geregistreerd nettogewicht van nul hebben geen prijs per kg.',
+  'No day-by-day books comparison in this data.': 'De gegevens bevatten geen boekhoudvergelijking per dag.', 'No comparable booked period.': 'Geen vergelijkbare boekingsperiode.',
+  'No comparable invoice period': 'Geen vergelijkbare factuurperiode', 'Open balances in the selected invoice period.': 'Openstaande bedragen in de geselecteerde factuurperiode.',
+  'Share unavailable when net billed is zero or negative': 'Aandeel niet beschikbaar als het netto gefactureerde bedrag nul of negatief is',
   /* panels & common */
   'Chart': 'Grafiek', 'Table': 'Tabel', 'Enlarge': 'Vergroten', 'Bigger chart text': 'Grotere grafiektekst', 'Smaller chart text': 'Kleinere grafiektekst', 'Export to Excel': 'Exporteren naar Excel', 'Export to CSV': 'Exporteren naar CSV', '⬇ Excel': '⬇ Excel', '⬇ CSV': '⬇ CSV',
   'Search this table…': 'Zoek in deze tabel…', 'Total': 'Totaal', 'Share': 'Aandeel', 'Change': 'Verandering', 'Change %': 'Verandering %', 'Change €': 'Verandering €', 'Comparison': 'Vergelijking', 'Comparison:': 'Vergelijking:', 'Comparison · total': 'Vergelijking · totaal', '· comparison': '· vergelijking',
@@ -747,6 +753,7 @@ const NL_PHRASES = [
   [/(\d+) groups · solid = (\d{4}), dashed = (\d{4}) · same month comparison/g, '$1 groepen · doorgetrokken = $2, gestippeld = $3 · vergelijking per maand'],
   [/Melkpoeder( · .+?)? +— Full period: /g, (m, w) => `Melkpoeder${w || ''} — Volledige periode: `], [/ vs last year/g, ' t.o.v. vorig jaar'], [/ · this year vs last year/g, ' · dit jaar t.o.v. vorig jaar'],
   [/Data snapshot (.+?) · last invoice /g, 'Gegevensstand $1 · laatste factuur '], [/Active lines in /g, 'Actieve regels in '], [/Books from /g, 'Boekhouding vanaf '], [/ · revenue → cost categories → result/g, ' · omzet → kostencategorieën → resultaat'], [/ largest first/g, ' grootste eerst'],
+  [/Postings through /g, 'Boekingen t/m '], [/days 1–(\d+)/g, 'dagen 1–$1'], [/ revenue with zero net weight/g, ' omzet met een nettogewicht van nul'], [/ of net revenue/g, ' van de netto-omzet'],
   [/· Books start (.+?) — no comparison for (.+?)\. Choose “Previous period” for a later range\./g, '· Boekhouding start $1 — geen vergelijking voor $2. Kies “Vorige periode” voor een latere reeks.'], [/· Nov compared on complete months/g, '· nov vergeleken op volledige maanden'],
   [/Milk powder € \/ kg · /g, 'Melkpoeder € / kg · '], [/Milk powder · /g, 'Melkpoeder · '], [/Tonnes · /g, 'Ton · '], [/Pieces · /g, 'Stuks · '], [/Revenue · /g, 'Omzet · '], [/ · revenue$/g, ' · omzet'],
   [/^vs /g, 't.o.v. '], [/ vs /g, ' t.o.v. '], [/(\d+) pcs\b/g, '$1 st.'], [/(\d+) new · (\d+) stopped vs comparison/g, '$1 nieuw · $2 gestopt t.o.v. vergelijking'], [/% margin\b/g, '% marge'], [/% share · /g, '% aandeel · '], [/(\d+) over (\w+ \d{4}) – (\w+ \d{4})/g, '$1 over $2 – $3'],
@@ -3014,7 +3021,7 @@ function useIsMobile() {
 }
 const ICON_FILTER = <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M2 3h12l-4.6 5.4v4.1L6.6 14V8.4z" /></svg>;
 
-function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
+function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner, ledgerMode }) {
   const isMob = useIsMobile();
   const [mOpen, setMOpen] = useState(false);
   const [mTop, setMTop] = useState(0);
@@ -3028,7 +3035,12 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
   }, [mOpen]);
   const openM = () => { if (mOpen) { setMOpen(false); return; } const r = mBar.current?.getBoundingClientRect(); setMTop(r ? Math.round(r.bottom) : 0); setMOpen(true); };
   const P = period(f);
-  const months = X.months.map((m, i) => [i, mLong(m) + (i === X.partial.m ? ` (to ${X.partial.day})` : '')]);
+  const ledgerMonth = ledgerMode ? X.meta.ledgerThrough.slice(0, 7) : null;
+  const lastDay = ledgerMonth === X.months[X.partial.m] ? Math.min(X.partial.day, +X.meta.ledgerThrough.slice(8, 10)) : X.partial.day;
+  const months = X.months.map((m, i) => [i, mLong(m) + (i === X.partial.m ? ` (to ${lastDay})` : '')]);
+  const shown = f.to === X.partial.m && lastDay !== X.partial.day ? P.label.replace(/\(to \d+\)$/, `(to ${lastDay})`) : P.label;
+  const scoped = ledgerMode ? ledgerComparison(P) : null;
+  const comparison = !ledgerMode ? P.cmpLabel : ledgerMode === 'finance' && !booksComparisonAvailable(P, scoped) ? null : scoped.label;
   const daily0 = X.months[X.firstDaily], drillTxt = `Week & day drill-down: ${mLong(daily0)} – ${X.reportLabel}`;
   const portalInRange = f.from < X.firstDaily;
   const set = patch => setF(p => ({ ...p, ...patch }));
@@ -3037,7 +3049,7 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
       <div className="fb-row">
         <label className="fb-field"><span className="filter-label">Period</span>
           <select className="panel-select" value={f.preset} onChange={e => setF(p => applyPreset(p, e.target.value))}>
-            {presetList().map(([k, l]) => <option key={k} value={k}>{l}</option>)}
+            {presetList(lastDay).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
           </select>
         </label>
         <label className="fb-field"><span className="filter-label">From</span>
@@ -3073,8 +3085,8 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
   );
   const meta = (
       <div className="fb-meta">
-        <span><b>Showing</b> {P.label}{P.cmp ? <> vs {P.cmpLabel}</> : null}</span>
-        {P.note && <span className="fb-warn">{P.note}</span>}
+        <span><b>Showing</b> {shown}{comparison ? <> vs {comparison}</> : null}</span>
+        {P.note && !ledgerMode && <span className="fb-warn">{P.note}</span>}
         {dimsActive > 0 && <span className="fb-dims">{dimText(f)}</span>}
         {ignores && <span className="fb-warn">{ignores}</span>}
         {(f.grain === 'week' || f.grain === 'day') && grainUsed && <span className={portalInRange ? 'fb-warn' : ''}>{drillTxt}{portalInRange ? ' · earlier months have monthly totals only' : ''}</span>}
@@ -3082,13 +3094,13 @@ function FilterBar({ f, setF, resetAll, ignores, grainUsed = true, corner }) {
       </div>
   );
   if (isMob) {
-    const cmpTxt = P.cmp ? `vs ${P.cmpLabel}` : 'No comparison';
+    const cmpTxt = comparison ? `vs ${comparison}` : 'No comparison';
     return (
       <div className="filter-bar fb fb-m">
         <button ref={mBar} type="button" className={`fbm-bar${mOpen ? ' open' : ''}`} onClick={openM} aria-expanded={mOpen}>
           <span className="fbm-ico">{ICON_FILTER}</span>
           <span className="fbm-lbl">Filters</span>
-          <span className="fbm-sum"><span>{P.label}</span><span className="fbm-dot">·</span><span>{cmpTxt}</span>{dimsActive > 0 && <><span className="fbm-dot">·</span><span className="fbm-n">{dimsActive} active</span></>}</span>
+          <span className="fbm-sum"><span>{shown}</span><span className="fbm-dot">·</span><span>{cmpTxt}</span>{dimsActive > 0 && <><span className="fbm-dot">·</span><span className="fbm-n">{dimsActive} active</span></>}</span>
           <span className="fbm-caret" aria-hidden="true" />
         </button>
         {mOpen && createPortal(
@@ -3987,7 +3999,7 @@ function Products({ f, highlightQuery }) {
   const barOpt = hbarOpt(items.map(d => isQuantity
     ? { n: d.n, v: d.value, c: d.comparison, g: quantityGrowth(d), extra: d.cat }
     : { n: d.n, v: d.rev, c: d.c, g: d.g, extra: `${d.cat} · ${qtyTxt(d)}` }),
-    { cmp: hasComparison, fmtV: formatRank, sel, signed: isQuantity });
+    { cmp: hasComparison, fmtV: formatRank, sel, signed: isQuantity || items.some(d => d.rev < 0 || (hasComparison && d.c < 0)) });
   const share = d => totalRev ? (d.rev / totalRev * 100).toFixed(1).replace('.', ',') + '%' : '—';
   const head = ['#', 'Product', 'Category', 'Revenue', ...(K.cmp ? ['Comparison', 'Change'] : []), 'Quantity', 'Buyers', 'Order days', 'Share'];
   const row = (d, i) => [i + 1, d.n, d.cat, fmtFull(d.rev), ...(K.cmp ? [fmtFull(d.c), pctTxt(d.g)] : []), qtyTxt(d), fmtN(d.buyers), d.days ? fmtN(d.days) : '—', share(d)];
@@ -4000,7 +4012,15 @@ function Products({ f, highlightQuery }) {
   </div>;
   const insight = prods.length ? `Top product: ${prods[0].n}${totalRev > 0 ? ` (${(prods[0].rev / totalRev * 100).toFixed(0)}% of revenue)` : ''} · Top 5 lines make up ${totalRev > 0 ? (top5Rev / totalRev * 100).toFixed(0) : 0}% of total` : null;
   const card = (d, metric = 'r') => proof({ title: d.n, def: `${d.cat} · ${d.grp} · ${metric === 'r' ? qtyTxt(d) : formatRank(d.value)} sold in the period`, f, extra: i => X.facts.p[i] === d.p, dims: ['customer', 'verkoper', 'month', 'market'], col: metric });
-  const donut = donutOpt(dItems.map(d => ({ n: d.n.length > 16 ? d.n.slice(0, 16) + '…' : d.n, full: d.n, v: d.rev })), { sel: sel ? (sel.length > 16 ? sel.slice(0, 16) + '…' : sel) : null });
+  const hasCredits = prods.some(d => d.rev < 0);
+  const shareItems = hasCredits ? [...prods].sort((a, b) => Math.abs(b.rev) - Math.abs(a.rev)).slice(0, dCount) : dItems;
+  const firstCredit = hasCredits ? prods.at(-1) : null;
+  if (firstCredit && !shareItems.some(d => d.rev < 0)) shareItems[shareItems.length - 1] = firstCredit;
+  const shareLabel = n => n.length > 16 ? n.slice(0, 16) + '…' : n;
+  const otherRevenue = prods.slice(dCount).reduce((total, d) => total + d.rev, 0);
+  const shareOpt = hasCredits
+    ? hbarOpt(shareItems.map(d => ({ n: d.n, v: d.rev, extra: totalRev ? `${share(d)} of net revenue` : '' })), { signed: true, sel, fmtV: fmtEur2 })
+    : donutOpt([...shareItems.map(d => ({ n: shareLabel(d.n), full: d.n, v: d.rev })), ...(otherRevenue > 0 ? [{ n: 'Other products', v: otherRevenue }] : [])], { sel: sel ? shareLabel(sel) : null });
 
   const rankingHeight = Math.max(660, Math.min(items.length, 30) * 27 + 180);
   return (
@@ -4029,9 +4049,9 @@ function Products({ f, highlightQuery }) {
           </Panel>
         </div>
         <div className="charts-col" style={{ flex: 1 }}>
-          <Panel title="Product Share" subtitle="Click to isolate" height={rankingHeight} className="product-roomy" tableHeaders={['Product', 'Revenue', 'Share']} tableRows={prods.map(d => [d.n, fmtFull(d.rev), share(d)])}>
+          <Panel title="Product Share" subtitle={hasCredits ? 'Net revenue by product · includes credits' : 'Click to isolate'} height={rankingHeight} className="product-roomy" tableHeaders={['Product', 'Revenue', 'Share']} tableRows={prods.map(d => [d.n, fmtFull(d.rev), share(d)])}>
             <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
-              <div style={{ flex: 1, minHeight: 0 }}><EC option={donut} onEvents={{ click: p => { const d = dItems[p.dataIndex]; if (d) setSel(sel === d.n ? null : d.n); } }} /></div>
+              <div style={{ flex: 1, minHeight: 0 }}><EC option={shareOpt} onEvents={{ click: p => { const d = shareItems[p.dataIndex]; if (d) setSel(sel === d.n ? null : d.n); } }} /></div>
               <Pager count={dCount} total={prods.length} step={10} setCount={setDCount} />
             </div>
           </Panel>
@@ -4393,25 +4413,49 @@ function Volumes({ f, setF }) {
 
 /* ══ Receivables ══════════════════════════════════════════════════════ */
 function arPeriodStats(R) {
-  const m = new Map(); let billed = 0, open = 0, n = 0, dSum = 0, dN = 0;
+  const m = new Map(); let billedCents = 0, openCents = 0, n = 0, dSum = 0, dN = 0;
   for (const a of R) {
-    const k = a[2].slice(0, 7); const x = m.get(k) || { billed: 0, open: 0, n: 0, dSum: 0, dN: 0 };
-    x.billed += a[4] / 100; x.open += Math.max(0, a[6]) / 100; if (a[4] > 0) x.n++;
+    const k = a[2].slice(0, 7); const x = m.get(k) || { billedCents: 0, openCents: 0, n: 0, dSum: 0, dN: 0 };
+    x.billedCents += a[4]; x.openCents += Math.max(0, a[6]); if (a[4] > 0) x.n++;
     if (a[4] > 0 && a[8] != null) { x.dSum += a[8]; x.dN++; }
-    m.set(k, x); billed += a[4] / 100; open += Math.max(0, a[6]) / 100; if (a[4] > 0) n++; if (a[4] > 0 && a[8] != null) { dSum += a[8]; dN++; }
+    m.set(k, x); billedCents += a[4]; openCents += Math.max(0, a[6]); if (a[4] > 0) n++; if (a[4] > 0 && a[8] != null) { dSum += a[8]; dN++; }
   }
-  return { byMonth: m, billed, open, n, days: dN ? dSum / dN : null, share: billed ? open / billed * 100 : null };
+  for (const x of m.values()) { x.billed = x.billedCents / 100; x.open = x.openCents / 100; }
+  return { byMonth: m, billed: billedCents / 100, open: openCents / 100, n, days: dN ? dSum / dN : null, share: billedCents > 0 ? openCents / billedCents * 100 : null };
+}
+
+/* Finance and unpaid shares can only compare through the available ledger day. */
+function ledgerComparison(P) {
+  const pairs = new Map(), ledgerMonth = X.meta.ledgerThrough.slice(0, 7), ledgerDay = +X.meta.ledgerThrough.slice(8, 10);
+  P.curCmp.forEach((c, i) => {
+    const prior = P.cmp?.[i], currentMonth = X.months[c.m];
+    if (!prior || currentMonth > ledgerMonth) return;
+    const ym = X.months[prior.m];
+    const days = new Date(Date.UTC(+ym.slice(0, 4), +ym.slice(5), 0)).getUTCDate();
+    const cap = Math.min(prior.cap, currentMonth === ledgerMonth ? ledgerDay : 99);
+    if (cap < days && X.isPortalM[prior.m]) return;
+    pairs.set(currentMonth, { ym, cap: cap >= days ? 99 : cap });
+  });
+  const buckets = [...pairs.values()];
+  const monthLabel = ({ ym, cap }) => `${mLong(ym)}${cap < 99 ? ` (days 1–${cap})` : ''}`;
+  const label = buckets.length === 1 ? monthLabel(buckets[0]) : buckets.length ? `${monthLabel(buckets[0])} – ${monthLabel(buckets.at(-1))}` : null;
+  return { pairs, buckets, label, monthLabel };
+}
+function booksComparisonAvailable(P, C) {
+  return !!(P.cmp && X.months[P.cmp[0].m] >= X.meta.booksOpening.slice(0, 7) && C.buckets.length &&
+    (C.buckets.every(b => b.cap === 99) || Array.isArray(X.pnlDaily)));
 }
 function Receivables({ f }) {
   const proof = useProof();
   const P = period(f);
   const A = useMemo(() => arKPI(f), [f]);
-  const AP = useMemo(() => arKPI(f, true), [f]);
-  const cmpF = P.cmp ? { ...f, from: P.cmp[0].m, to: P.cmp[P.cmp.length - 1].m } : null;
-  const AC = cmpF ? arKPI(cmpF, true) : null;
-  const S = arPeriodStats(AP.R), SC = AC ? arPeriodStats(AC.R) : null;
+  const currentCaps = new Map(P.cur.map(({ m, cap }) => [X.months[m], cap]));
+  const C = ledgerComparison(P), cmpCaps = new Map(C.buckets.map(({ ym, cap }) => [ym, cap]));
+  const select = caps => A.R.filter(a => +a[2].slice(8, 10) <= (caps.get(a[2].slice(0, 7)) ?? 0));
+  const curAR = select(currentCaps), cmpAR = select(cmpCaps);
+  const S = arPeriodStats(curAR), SC = arPeriodStats(cmpAR);
   const cmpOK = SC && SC.n > 0;
-  const cmpNote = !P.cmp ? (P.note || 'No comparison selected') : !cmpOK ? `No invoices in ${P.cmpLabel} — receivables start ${dLab(X.meta.arStart)}; choose “Previous period”` : `vs invoices of ${P.cmpLabel}`;
+  const cmpNote = !C.label ? (P.note || 'No comparable invoice period') : !cmpOK ? `No invoices in ${C.label} — receivables start ${dLab(X.meta.arStart)}; choose “Previous period”` : `vs invoices of ${C.label}`;
   const RD = X.ledgerLabel, S0 = dLab(X.meta.arStart);
   const RC = reconSteps();
   const cust = useMemo(() => { const m = new Map(); for (const a of A.R) if (a[6] > 0) m.set(a[0], (m.get(a[0]) || 0) + a[6] / 100); return [...m].sort((a, b) => b[1] - a[1]); }, [A]);
@@ -4426,9 +4470,10 @@ function Receivables({ f }) {
   const ageOpt = hbarOpt(ageRows.map(r => ({ n: r.n, v: r.v, extra: A.open ? fmtShare(r.v / A.open * 100) + ' of open' : '' })), { colors: AGE_COLORS, labelW: 18 });
   const topOpt = hbarOpt(cust.slice(0, 12).map(([c, v]) => ({ n: X.customers[c][0], v, extra: `${X.customers[c][2]} · ${X.customers[c][1]}` })), { color: '#5B8FA3' });
   /* unpaid share per invoice month, current vs comparison (aligned by position) */
-  const shareOf = (st, ym) => { const x = st?.byMonth.get(ym); return x && x.billed ? +(x.open / x.billed * 100).toFixed(1) : null; };
-  const pairs = P.cur.map((c, i) => [X.months[c.m], P.cmp && P.cmp[i] ? X.months[P.cmp[i].m] : null]).filter(([ym]) => S.byMonth.has(ym));
-  const payOpt = colOpt(pairs.map(([ym]) => MN[+ym.slice(5) - 1] + ' ' + ym.slice(2, 4)), pairs.map(([ym]) => shareOf(S, ym)), cmpOK ? pairs.map(([, c]) => c ? shareOf(SC, c) : null) : null,
+  const shareOf = (st, ym) => { const x = st?.byMonth.get(ym); return x && x.billedCents > 0 ? +(x.openCents / x.billedCents * 100).toFixed(1) : null; };
+  const pairs = P.cur.map(({ m }) => [X.months[m], C.pairs.get(X.months[m])]).filter(([ym]) => S.byMonth.has(ym));
+  const noShare = pairs.some(([ym, c]) => S.byMonth.get(ym).billedCents <= 0 || (c && SC.byMonth.get(c.ym)?.billedCents <= 0));
+  const payOpt = colOpt(pairs.map(([ym]) => MN[+ym.slice(5) - 1] + ' ' + ym.slice(2, 4)), pairs.map(([ym]) => shareOf(S, ym)), cmpOK ? pairs.map(([, c]) => c ? shareOf(SC, c.ym) : null) : null,
     { fmtV: v => fmtShare(v), axisFmt: v => v + '%', curName: 'Still open · period', cmpName: 'Still open · comparison', curColor: '#E5A93D', cmpColor: '#C8D8DE' });
   const cOK = c => (!f.reps.length || f.reps.includes(X.customers[c][2])) && (!f.mkts.length || f.mkts.includes(X.customers[c][1]));
   const LG = X.legacy.filter(x => cOK(x[0])), UA = X.unallocated.filter(x => cOK(x[0]));
@@ -4455,10 +4500,10 @@ function Receivables({ f }) {
         </Panel>
       </div>
       <div className="charts-row">
-        <Panel title="Still Unpaid, by Invoice Month" subtitle={`Share of each month's billed value still open on ${RD} · ${cmpNote}`} height={320} className="fin-fixed" style={{ flex: 1 }}
+        <Panel title="Still Unpaid, by Invoice Month" subtitle={`Share of each month's billed value still open on ${RD} · ${cmpNote}${noShare ? ' · Share unavailable when net billed is zero or negative' : ''}`} height={320} className="fin-fixed" style={{ flex: 1 }}
           tableHeaders={['Invoice month', 'Billed', 'Still open', 'Share', ...(cmpOK ? ['Comparison month', 'Comparison share'] : [])]}
-          tableRows={pairs.map(([ym, c]) => { const x = S.byMonth.get(ym); return [mLong(ym), fmtFull(x.billed), fmtFull(x.open), fmtShare(shareOf(S, ym)), ...(cmpOK ? [c ? mLong(c) : '—', c && SC.byMonth.get(c) ? fmtShare(shareOf(SC, c)) : '—'] : [])]; })}>
-          {pairs.length ? <EC option={payOpt} onEvents={{ click: p => { const m = pairs[p.dataIndex]?.[p.seriesName?.includes('comparison') ? 1 : 0]; if (m) list('Still open · invoices of ' + mLong(m), 'Invoices of one month still open.', (p.seriesName?.includes('comparison') ? AC : AP).R.filter(a => a[2].startsWith(m) && a[6] > 0)); } }} /> : <div className="watch-empty">No invoices in this period — receivables start with invoices of {S0}.</div>}
+          tableRows={pairs.map(([ym, c]) => { const x = S.byMonth.get(ym), ratio = shareOf(S, ym), prior = c ? shareOf(SC, c.ym) : null; return [mLong(ym), fmtFull(x.billed), fmtFull(x.open), ratio == null ? '—' : fmtShare(ratio), ...(cmpOK ? [c ? C.monthLabel(c) : '—', prior == null ? '—' : fmtShare(prior)] : [])]; })}>
+          {pairs.length ? <EC option={payOpt} onEvents={{ click: p => { const comparison = p.seriesName?.includes('comparison'), c = pairs[p.dataIndex]?.[comparison ? 1 : 0], ym = comparison ? c?.ym : c; if (ym) list('Still open · invoices of ' + (comparison ? C.monthLabel(c) : mLong(ym)), 'Open balances in the selected invoice period.', (comparison ? cmpAR : curAR).filter(a => a[2].startsWith(ym) && a[6] > 0)); } }} /> : <div className="watch-empty">No invoices in this period — receivables start with invoices of {S0}.</div>}
         </Panel>
         <Panel title="Open Items not in the Tiles" subtitle="Part of the tie-out below" height={320} className="fin-fixed" style={{ flex: 1 }} hideToggle noZoom>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8, fontSize: 13 }}>
@@ -4524,7 +4569,16 @@ function ProductsPrice({ f, setF }) {
   const MPL = useSales({ ...mpF, from: lastM, to: lastM, preset: 'custom', cmp: 'pp' }, w);
   const mpL = ppk(MPL.rev, MPL.kg), mpLP = ppk(MPL.revC, MPL.kgC);
   const e2 = v => v == null ? '—' : '€ ' + v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const feedByProduct = () => { const a = aggregate(FD.cur, i => X.facts.p[i]); proof({ title: 'Feed price by product', def: 'Revenue ÷ kg per feed product in the period.', list: { head: ['Product', 'Tonnes', 'Revenue', '€/kg'], rows: [...a.values()].filter(x => x.kg).sort((x, y) => y.kg - x.kg).map(x => [X.products[x.k][0], tonD(x.kg), fmtFull(x.rev), e2(x.rev / x.kg)]), check: `✓ ${a.size} products · total ${tonD(FD.kg)}` } }); };
+  const feedByProduct = () => {
+    const a = aggregate(FD.cur, i => X.facts.p[i]);
+    const rows = [...a.values()].sort((x, y) => y.kg - x.kg);
+    const tonnes = kg => (kg / 1000).toLocaleString(EU, { minimumFractionDigits: 3, maximumFractionDigits: 3 }) + ' t';
+    const zeroWeight = rows.filter(x => x.kg === 0).reduce((sum, x) => sum + x.rev, 0);
+    proof({ title: 'Feed price by product', def: 'Total revenue divided by recorded weight. Products with zero recorded net weight have no price per kg.', footerText: 'All amounts exclude VAT.',
+      list: { head: ['Product', 'Tonnes', 'Revenue', '€/kg'], rows: rows.map(x => [X.products[x.k][0], tonnes(x.kg), fmtEur2(x.rev), e2(ppk(x.rev, x.kg))]),
+        footer: ['Total', tonnes(FD.kg), fmtEur2(FD.rev), e2(fdP)],
+        check: `✓ ${a.size} products${zeroWeight ? ` · ${fmtEur2(zeroWeight)} revenue with zero net weight` : ''}` } });
+  };
   return (
     <div className="page-area fin-scroll" key="ckproducts">
       <KpiNote text={`${P.label} · price per kg uses products sold by weight; totals are ratios of sums`} />
@@ -4628,9 +4682,23 @@ function useBooks(f) {
     const cur = inM(P.months);
     let cmp = null, cmpLabel = null, note = '';
     if (P.cmp) {
-      const cm = P.cmp.map(c => c.m);
-      if (X.months[cm[0]] < start) note = `Books start ${dLab(X.meta.booksOpening)} — no comparison for ${P.cmpLabel}. Choose “Previous period” for a later range.`;
-      else { cmp = inM(cm); cmpLabel = P.cmpLabel; }
+      const C = ledgerComparison(P);
+      if (X.months[P.cmp[0].m] < start) note = `Books start ${dLab(X.meta.booksOpening)} — no comparison for ${P.cmpLabel}. Choose “Previous period” for a later range.`;
+      else if (!C.buckets.length) note = 'No comparable booked period.';
+      else if (!booksComparisonAvailable(P, C)) note = 'No day-by-day books comparison in this data.';
+      else {
+        const full = C.buckets.filter(b => b.cap === 99).map(b => X.months.indexOf(b.ym));
+        const caps = new Map(C.buckets.filter(b => b.cap < 99).map(b => [b.ym, b.cap]));
+        const partial = new Map();
+        for (const [day, account, cls, grp, cents] of (caps.size ? X.pnlDaily : [])) {
+          const ym = day.slice(0, 7);
+          if (+day.slice(8, 10) > (caps.get(ym) ?? 0)) continue;
+          const id = JSON.stringify([ym, account, cls, grp]);
+          partial.set(id, (partial.get(id) || 0) + cents);
+        }
+        cmp = [...inM(full), ...[...partial].filter(([, cents]) => cents).map(([id, cents]) => [...JSON.parse(id), cents])];
+        cmpLabel = C.label;
+      }
     }
     const months = [...new Set(cur.map(r => r[0]))].sort();
     const sum = (R, pred) => R.reduce((s, r) => s + (pred(r) ? r[4] : 0), 0) / 100;
@@ -4643,7 +4711,7 @@ function useBooks(f) {
 }
 
 function FinNote({ B }) {
-  return <div className="fin-note">⚠ Books: {B.label}{B.cmpLabel ? ` vs ${B.cmpLabel}` : ''} · purchases are booked when bought, not when sold, so monthly results swing with purchase timing{B.note ? ` · ${B.note}` : ''}</div>;
+  return <div className="fin-note">⚠ Books: {B.label}{B.cmpLabel ? ` vs ${B.cmpLabel}` : ''} · Postings through {X.ledgerLabel} · purchases are booked when bought, not when sold, so monthly results swing with purchase timing{B.note ? ` · ${B.note}` : ''}</div>;
 }
 function YoyBadge({ cy, py, goodIfUp = true }) {
   if (py == null) return <span className="fin-badge" style={{ color: 'var(--muted2)' }}>no comparison</span>;
@@ -4696,9 +4764,9 @@ function PLSummary({ f }) {
       { type: 'bar', stack: 'wf', barWidth: '55%', data: val.map((v, i) => ({ value: v, itemStyle: { color: col[i], borderRadius: 3 } })), label: { show: true, position: 'top', distance: 4, color: '#1F3741', fontSize: 8, fontWeight: 700, formatter: p => fmtAxis(steps[p.dataIndex].v) } },
     ],
   };
-  const wfTable = { headers: ['Step', B.label, ...(KC ? [B.cmpLabel] : [])], rows: steps.map(s => [s.n, fmtFull(s.v), ...(KC ? [fmtFull(s.n === 'Revenue' ? KC.rev : s.n === 'Result' ? KC.res : B.CC.get(s.n) || 0)] : [])]) };
-
   const cats = COST_ORDER.filter(c => B.C.get(c) || B.CC?.get(c));
+  const bridgeRows = [{ n: 'Revenue', v: K.rev }, ...cats.map(n => ({ n, v: B.C.get(n) || 0 })), { n: 'Result', v: K.res }];
+  const wfTable = { headers: ['Step', B.label, ...(KC ? [B.cmpLabel] : [])], rows: bridgeRows.map(s => [s.n, fmtFull(s.v), ...(KC ? [fmtFull(s.n === 'Revenue' ? KC.rev : s.n === 'Result' ? KC.res : B.CC.get(s.n) || 0)] : [])]) };
   const monthly = B.months.map(m => { const R = B.cur.filter(r => r[0] === m); const rev = R.filter(r => r[2] === 'Revenue').reduce((s, r) => s + r[4], 0) / 100, cost = -R.filter(r => r[2] !== 'Revenue').reduce((s, r) => s + r[4], 0) / 100; return { m, rev, cost, res: rev - cost }; });
   const resOpt = {
     tooltip: { ...TOOLTIP_STYLE, trigger: 'axis', formatter: p => `<strong>${p[0].name}</strong><br/>` + p.map(s => `${s.marker} ${s.seriesName}: ${fmtFull(s.value)}`).join('<br/>') },
@@ -5336,7 +5404,7 @@ function Shell({ userName, handleLogout }) {
                 </div>
               )}
             </div>
-            {!bare && <FilterBar f={f} setF={setF} corner={<PageZoom z={z} setZ={setZ} />} resetAll={PF.resetAll} ignores={IGNORES[page]} grainUsed={!FINANCE.has(page)} />}
+            {!bare && <FilterBar f={f} setF={setF} corner={<PageZoom z={z} setZ={setZ} />} resetAll={PF.resetAll} ignores={IGNORES[page]} grainUsed={!FINANCE.has(page)} ledgerMode={page === 'ck-receivables' ? 'receivables' : FINANCE.has(page) ? 'finance' : null} />}
             {render()}
           </div>
           <ScrollHint watchKey={page} disabled={sideOpen} />

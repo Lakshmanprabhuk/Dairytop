@@ -844,9 +844,14 @@ setLabelReaders({
 });
 function LangProvider({ children }) {
   const [lang, setLangS] = useState(CUR_LANG);
-  const setLang = l => { CUR_LANG = l; trCache.clear(); try { localStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } setLangS(l); };
+  const setLang = l => { CUR_LANG = l; trCache.clear(); try { localStorage.setItem(LANG_KEY, l); } catch { /* ignore */ } window.dispatchEvent(new CustomEvent('dmis-language-changed', { detail: l })); setLangS(l); };
   useDomTranslate(lang);
   useEffect(() => { document.documentElement.lang = lang; }, [lang]);
+  useEffect(() => {
+    const update = event => setLang(event.detail === 'nl' ? 'nl' : 'en');
+    window.addEventListener('dmis-language-request', update);
+    return () => window.removeEventListener('dmis-language-request', update);
+  }, []);
   return <LangCtx.Provider value={{ lang, setLang }}>{children}</LangCtx.Provider>;
 }
 // header icons (Lucide "Search" and "Download" outlines, inlined)
@@ -2340,7 +2345,7 @@ function Login({ onLogin }) {
         {locked && (
           <div className="login-lock">
             <span>Locked for {fmt_t(timeLeft)}</span>
-            <button type="button" onClick={clearLockout}>Clear Lockout (Dev)</button>
+            {import.meta.env.DEV && <button type="button" onClick={clearLockout}>Clear Lockout (Dev)</button>}
           </div>
         )}
         <form className="login-form" onSubmit={handle}>

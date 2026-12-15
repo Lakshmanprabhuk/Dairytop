@@ -1,0 +1,87 @@
+.dmis-install{z-index:2147483000;position:fixed;inset: max(15px,env(safe-area-inset-top)) 16px auto;max-width:865px;margin-inline:auto;color:#eff9ff;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;border:1px solid #74bff0;border-radius:18px;background:linear-gradient(112deg,#102c5d 0%,#0e2250 57%,#08152d 100%);box-shadow:0 18px 55px #06182f45,0 2px 10px #05163120;text-align:left}
+.dmis-install__notice{display:grid;grid-template-columns:54px minmax(0,1fr) auto 32px;gap:15px;align-items:center;padding:17px 18px 17px 19px}
+.dmis-install__icon{display:grid;place-items:center;width:54px;height:54px;border-radius:14px;color:#092150;background:linear-gradient(150deg,#d2f1ff,#61c3fb);border:1px solid #b6e5ff}
+.dmis-install__icon svg{width:33px;height:33px}
+.dmis-install__tag{display:block;color:#9cddff;font-size:10px;font-weight:780;letter-spacing:.15em;margin-bottom:4px}
+.dmis-install h2{color:#fff;font-size:20px;line-height:1.16;margin:0 0 5px;font-weight:745;letter-spacing:-.025em}
+.dmis-install p{font-size:13px;color:#d2e7ff;margin:0;line-height:1.45}
+.dmis-install button{cursor:pointer;font-family:inherit}
+.dmis-install__cta{border:1px solid #b1e2ff;border-radius:10px;background:#a8dfff;color:#071b35;font-size:13px;font-weight:760;padding:11px 13px;white-space:nowrap}
+.dmis-install__cta:hover{background:#d2f1ff}
+.dmis-install__cta span{margin-left:4px}
+.dmis-install__close{align-self:start;border:1px solid #6c8db1;border-radius:9px;color:#deefff;background:#162e50;font-size:21px;line-height:1;width:32px;height:32px}
+.dmis-install__close:hover{background:#285077}
+.dmis-install button:focus-visible{outline:2px solid #fff;outline-offset:3px}
+.dmis-install__help{border-top:1px solid #52729a;padding:13px 19px 15px 88px}
+.dmis-install__help strong{font-size:14px;display:block;margin-bottom:3px}
+@media(max-width:620px){.dmis-install{inset-inline:11px}.dmis-install__notice{grid-template-columns:40px minmax(0,1fr) 30px;gap:9px 10px;padding:13px}.dmis-install__icon{width:40px;height:40px;align-self:start}.dmis-install__icon svg{width:25px;height:25px}.dmis-install h2{font-size:17px}.dmis-install p{font-size:12px}.dmis-install__close{grid-column:3;grid-row:1;width:30px;height:30px}.dmis-install__cta{grid-column:2;grid-row:2;justify-self:start;padding:8px 11px}.dmis-install__help{padding:12px 14px}}
+
+.dmis-install__confetti{position:absolute;inset:0;z-index:1;pointer-events:none;clip-path:inset(-14px 0 -170px 0)}
+.dmis-install__confetti i{position:absolute;top:14px;left:var(--x);width:var(--width);height:calc(var(--width) * .57);background:var(--color);border-radius:1px;box-shadow:0 1px 3px #123a6940;opacity:0;animation:dmis-confetti-fall 1.4s cubic-bezier(.22,.52,.46,1) var(--delay) both}
+.dmis-install__confetti i:nth-child(3n){border-radius:50%;height:var(--width)}
+.dmis-install__notice,.dmis-install__help{position:relative;z-index:2}
+@keyframes dmis-confetti-fall{
+  0%{opacity:0;transform:translate(0,-22px) rotate(-40deg) scale(.55)}
+  12%{opacity:.96}
+  34%{transform:translate(calc(var(--drift) * .45),34px) rotate(calc(var(--spin) * .35)) scale(1)}
+  68%{opacity:.96}
+  100%{opacity:0;transform:translate(var(--drift),var(--rise)) rotate(var(--spin)) scale(.7)}
+}
+@media(prefers-reduced-motion:reduce){.dmis-install__confetti{display:none}.dmis-install__confetti i{animation:none}}
+
+/* Center the launch card without locking the surrounding dashboard. */
+.dmis-install{inset:50% auto auto 50%;transform:translate(-50%,-50%);width:min(560px,calc(100% - 28px));max-height:calc(100dvh - 28px);margin:0;border-radius:24px;box-shadow:0 24px 85px #07182e65,0 5px 18px #061a3440}
+.dmis-install__notice{display:flex;flex-direction:column;gap:14px;padding:30px 27px 25px;text-align:center}
+.dmis-install__icon{align-self:center;width:61px;height:61px;border-radius:17px}
+.dmis-install__tag{margin-bottom:7px}
+.dmis-install h2{max-width:440px;margin:0 auto 8px;font-size:clamp(22px,5.1vw,29px);line-height:1.12;text-wrap:balance}
+.dmis-install__copy p{max-width:370px;margin:auto;font-size:14px}
+.dmis-install__actions{display:flex;flex-wrap:wrap;justify-content:center;gap:9px;margin-top:3px}
+.dmis-install__continue{border:1px solid #7498bf;border-radius:10px;background:#172d4f;color:#f0f8ff;font-size:13px;font-weight:700;padding:11px 13px}
+.dmis-install__continue:hover{background:#26456d}
+.dmis-install__close{position:absolute;top:12px;right:12px}
+.dmis-install__help{padding:13px 24px 15px;text-align:center}
+@media(max-width:480px){.dmis-install__notice{padding:24px 17px 20px;gap:12px}.dmis-install__copy p{font-size:13px}.dmis-install__icon{width:51px;height:51px}.dmis-install__continue,.dmis-install__cta{padding:9px 10px}}
+@media(max-height:400px){.dmis-install{overflow:auto}.dmis-install__notice{padding-block:14px}.dmis-install__notice .dmis-install__icon{display:none}}
+
+.dmis-install__devices{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 10px}
+.dmis-install__devices button{background:#142d50;color:#e7f6ff;border:1px solid #7798b8;padding:5px 9px;border-radius:7px;font-size:12px}
+.dmis-install__devices button[aria-pressed=true]{background:#b6e8ff;color:#071c39;border-color:#b6e8ff}
+
+.login-screen .login-scene{background-repeat:no-repeat;background-size:cover}
+@media (max-width:1024px) and (orientation:portrait){.login-screen .login-scene{background-image:url('/dmis-login-tablet.svg');background-position:center}.login-screen .login-scene svg{display:none}}
+@media (max-width:600px) and (orientation:portrait){.login-screen .login-scene{background-image:url('/dmis-login-phone.svg');background-position:center 54%}}
+@media (max-height:560px) and (orientation:landscape){.login-screen .login-scene{background-image:url('/dmis-login-landscape.svg');background-position:center}.login-screen .login-scene svg{display:none}}
+.dmis-install__icon{background:#fff;overflow:hidden}.dmis-install__icon img{width:100%;height:100%;object-fit:contain}
+.dmis-install__confetti i{animation-duration:1.65s;animation-iteration-count:infinite}
+@media(prefers-reduced-motion:reduce){.dmis-install__confetti i{animation:none}}
+.dmis-install__help{max-height:min(300px,42dvh);overflow:auto;text-align:left;padding:15px 25px 20px}
+.dmis-install__help strong{color:#f5fbff;margin:0 0 7px}
+.dmis-install__help ol{margin:0 0 7px;padding-inline-start:22px;font-size:13px;line-height:1.55;color:#d2e7ff}
+.dmis-install__help li+li{margin-top:3px}.dmis-install__help p{font-size:12px}
+@media (max-height:560px){.dmis-install{overflow:auto}.dmis-install__notice{padding-block:14px}.dmis-install__help{max-height:34dvh}}
+
+.dmis-install::backdrop{background:#07182f55}
+.dmis-install__languages{position:absolute;top:14px;left:14px;display:flex;gap:3px}
+.dmis-install__languages button{border:1px solid #7498bf;background:#172d4f;color:#f0f8ff;border-radius:7px;padding:5px 7px;font-size:11px;font-weight:750;min-height:28px}
+.dmis-install__languages button[aria-pressed=true]{background:#b6e8ff;color:#071c39}
+.dmis-install h2:focus,.dmis-install__help strong:focus{outline:none}
+@media(max-height:400px){.dmis-install__languages{position:static;align-self:center}}
+
+.dmis-install, .dmis-install__help { overflow-x:hidden; overflow-y:auto; }
+.dmis-install__copy,.dmis-install__help { min-width:0; overflow-wrap:anywhere; }
+
+/* Readable phone layout, without desktop scaling. */
+@media (max-width:620px) {
+  .dmis-install { width:calc(100% - 20px); padding:0; }
+  .dmis-install__copy p, .dmis-install__help p, .dmis-install__help li { font-size:16px; line-height:1.5; }
+  .dmis-install__tag { font-size:11px; }
+  .dmis-install h2 { font-size:clamp(24px,6.25vw,28px); }
+  .dmis-install__cta, .dmis-install__continue { min-height:44px; font-size:15px; }
+  .dmis-install__help strong { font-size:17px; }
+  .dmis-install__devices button { min-height:40px; font-size:14px; }
+  .dmis-install__help { max-height:none; }
+  .login-screen .login-field label { font-size:15px; }
+  .login-screen .login-sub, .login-screen .login-err { font-size:16px; line-height:1.4; }
+  .login-screen .login-credit > span { font-size:12px; }
+}

@@ -1,13 +1,13 @@
 {
   "id": "./",
-  "name": "DairyTop DMIS",
+  "name": "DMIS",
   "short_name": "DMIS",
   "description": "The DairyTop business dashboard",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#eaf7ff",
-  "theme_color": "#102c5d",
+  "theme_color": "#00B0E9",
   "icons": [
     {
       "src": "./dmis-icon-192.png",
